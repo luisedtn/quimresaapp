@@ -211,7 +211,7 @@ export default function Scan({ userData, onLogout }: ScanProps) {
       {/* Header */}
       <header className="fixed top-0 z-10 flex w-full items-center justify-between border-b border-black/10 bg-[#CC5200] shadow-lg px-4 py-4">
         <div className="flex items-center gap-2">
-          <button onClick={() => navigate('/colorimetro')} className="p-2 text-white/70 hover:text-white transition-colors">
+          <button onClick={() => navigate('/', { state: { activeView: 'colorimetria' } })} className="p-2 text-white/70 hover:text-white transition-colors">
             <ArrowLeft className="h-6 w-6 text-white" />
           </button>
           <h1 className="text-lg font-semibold uppercase tracking-tight text-white">Escaneo único</h1>

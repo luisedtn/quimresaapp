@@ -512,13 +512,15 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
         ? effectiveLotes[selectedLoteIndex] || effectiveLotes[0]
         : null;
 
-    const currentLO = activeLote?.LO ?? formula.LO ?? '0';
-    const currentAO = activeLote?.AO ?? formula.AO ?? '0';
-    const currentBO = activeLote?.BO ?? formula.BO ?? '0';
+    // Patrón: si hay lote activo usa activeLote.LO/AO/BO; si no hay lotes (desde Formulas), usa formula.L/A/B
+    const currentLO = activeLote ? (activeLote.LO ?? '0') : (formula.L ?? '0');
+    const currentAO = activeLote ? (activeLote.AO ?? '0') : (formula.A ?? '0');
+    const currentBO = activeLote ? (activeLote.BO ?? '0') : (formula.B ?? '0');
 
-    const currentL = formula.L ?? '0';
-    const currentA = formula.A ?? '0';
-    const currentB = formula.B ?? '0';
+    // Muestra: si hay lote activo usa activeLote.L/A/B; si no hay lotes (desde Formulas), usa formula.LO/AO/BO
+    const currentL = activeLote ? (activeLote.L ?? '0') : (formula.LO ?? '0');
+    const currentA = activeLote ? (activeLote.A ?? '0') : (formula.AO ?? '0');
+    const currentB = activeLote ? (activeLote.B ?? '0') : (formula.BO ?? '0');
 
     // Diferenciales CIELAB (Fórmula - Patrón)
     const diffL = (parseFloat(currentL) - parseFloat(currentLO));
@@ -1204,26 +1206,25 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                         >
                                             {/* Table header */}
                                             <div
-                                                className="grid grid-cols-3"
+                                                className="grid grid-cols-4"
                                                 style={{ backgroundColor: 'var(--bg-table-header)', borderBottom: '1px solid var(--border-ingredient-card)' }}
                                             >
-                                                {['Canal', 'Patrón', 'Muestra'].map((h, i) => (
+                                                {[
+                                                    { label: '', color: 'var(--text-muted)' },
+                                                    { label: 'L*', color: 'var(--text-primary)' },
+                                                    { label: 'a*', color: '#34d399' },
+                                                    { label: 'b*', color: '#fbbf24' },
+                                                ].map((h, i) => (
                                                     <div
-                                                        key={h}
+                                                        key={i}
                                                         className="p-3 text-center"
-                                                        style={{ borderRight: i < 2 ? '1px solid var(--border-ingredient-card)' : 'none' }}
+                                                        style={{ borderRight: i < 3 ? '1px solid var(--border-ingredient-card)' : 'none' }}
                                                     >
                                                         <span
-                                                            className="text-[9px] font-bold uppercase tracking-widest"
-                                                            style={{
-                                                                color: i === 1
-                                                                    ? 'var(--accent-orange)'
-                                                                    : i === 2
-                                                                        ? 'var(--accent-color)'
-                                                                        : 'var(--text-muted)'
-                                                            }}
+                                                            className="text-[10px] font-bold uppercase tracking-widest"
+                                                            style={{ color: h.color }}
                                                         >
-                                                            {h}
+                                                            {h.label}
                                                         </span>
                                                     </div>
                                                 ))}
@@ -1231,14 +1232,13 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
 
                                             {/* Rows */}
                                             {[
-                                                { label: 'L*', p: currentLO, f: currentL, color: 'var(--text-primary)' },
-                                                { label: 'a*', p: currentAO, f: currentA, color: '#34d399' },
-                                                { label: 'b*', p: currentBO, f: currentB, color: '#fbbf24' },
+                                                { label: 'Patrón', labelColor: 'var(--accent-orange)', l: currentLO, a: currentAO, b: currentBO },
+                                                { label: 'Muestra', labelColor: 'var(--accent-color)', l: currentL, a: currentA, b: currentB },
                                             ].map((row, idx) => (
                                                 <div
-                                                    key={idx}
-                                                    className="grid grid-cols-3"
-                                                    style={{ borderBottom: idx < 2 ? '1px solid var(--border-ingredient-card)' : 'none' }}
+                                                    key={row.label}
+                                                    className="grid grid-cols-4"
+                                                    style={{ borderBottom: idx < 1 ? '1px solid var(--border-ingredient-card)' : 'none' }}
                                                 >
                                                     <div
                                                         className="p-4 text-center"
@@ -1248,25 +1248,30 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                                         }}
                                                     >
                                                         <span
-                                                            className="text-sm font-black"
-                                                            style={{ color: 'var(--text-muted)' }}
+                                                            className="text-[10px] font-bold uppercase tracking-widest"
+                                                            style={{ color: row.labelColor }}
                                                         >
                                                             {row.label}
                                                         </span>
                                                     </div>
-                                                    <div
-                                                        className="p-4 text-center"
-                                                        style={{ borderRight: '1px solid var(--border-ingredient-card)' }}
-                                                    >
-                                                        <span className="text-sm font-mono font-bold" style={{ color: row.color }}>
-                                                            {parseFloat(row.p || '0').toFixed(2)}
-                                                        </span>
-                                                    </div>
-                                                    <div className="p-4 text-center" style={{ backgroundColor: 'var(--bg-table-row-alt)' }}>
-                                                        <span className="text-sm font-mono font-bold" style={{ color: row.color }}>
-                                                            {parseFloat(row.f || '0').toFixed(2)}
-                                                        </span>
-                                                    </div>
+                                                    {[
+                                                        { val: row.l, color: 'var(--text-primary)', alt: false },
+                                                        { val: row.a, color: '#34d399', alt: true },
+                                                        { val: row.b, color: '#fbbf24', alt: false },
+                                                    ].map((cell, cIdx) => (
+                                                        <div
+                                                            key={cIdx}
+                                                            className="p-4 text-center"
+                                                            style={{
+                                                                borderRight: cIdx < 2 ? '1px solid var(--border-ingredient-card)' : 'none',
+                                                                backgroundColor: cell.alt ? 'var(--bg-table-row-alt)' : undefined
+                                                            }}
+                                                        >
+                                                            <span className="text-sm font-mono font-bold" style={{ color: cell.color }}>
+                                                                {parseFloat(cell.val || '0').toFixed(2)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             ))}
                                         </div>

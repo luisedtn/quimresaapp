@@ -134,6 +134,10 @@ export default function ColorMatch() {
     const [sampleDe, setSampleDe] = useState<number | null>(null);
 
     const [currentLote, setCurrentLote] = useState<string>('');
+
+    useEffect(() => {
+        console.log('[ColorMatch][currentLote] Estado actualizado:', currentLote);
+    }, [currentLote]);
     const [technicalLog, setTechnicalLog] = useState<{
         timestamp: string;
         type: 'INICIO' | 'ADICION' | 'MEDICION';
@@ -157,10 +161,17 @@ export default function ColorMatch() {
 
     const logTechnicalStep = useCallback(async (tipoPaso: string, datos: any, description?: string, explicitLote?: string) => {
         const loteToUse = explicitLote || currentLote;
+        console.log('[ColorMatch][currentLote] logTechnicalStep:', { tipoPaso, explicitLote, currentLote, loteToUse });
         if (!selectedMatch || !loteToUse) return;
         const f = selectedMatch.formula;
         try {
             const token = localStorage.getItem('token');
+            if (!token) {
+                localStorage.removeItem('userData');
+                navigate('/login');
+                return;
+            }
+
             const userDataStr = localStorage.getItem('userData');
             const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
             const headers: any = {
@@ -349,9 +360,9 @@ export default function ColorMatch() {
             const rl = result.color.L;
             const ra = result.color.a;
             const rb = result.color.b;
-            setPatronL(rl.toString());
-            setPatronA(ra.toString());
-            setPatronB(rb.toString());
+            setPatronL(rl.toFixed(2));
+            setPatronA(ra.toFixed(2));
+            setPatronB(rb.toFixed(2));
 
             // Registrar lectura de patrón si hay un lote activo
             if (currentLote && selectedMatch) {
@@ -379,9 +390,13 @@ export default function ColorMatch() {
             if (saved) {
                 isRestoringRef.current = true;
                 const s = JSON.parse(saved);
-                if (s.patronL !== undefined) setPatronL(s.patronL);
-                if (s.patronA !== undefined) setPatronA(s.patronA);
-                if (s.patronB !== undefined) setPatronB(s.patronB);
+                const formatLabVal = (v: string) => {
+                    const n = parseFloat(v);
+                    return v !== '' && !isNaN(n) ? n.toFixed(2) : v;
+                };
+                if (s.patronL !== undefined) setPatronL(formatLabVal(s.patronL));
+                if (s.patronA !== undefined) setPatronA(formatLabVal(s.patronA));
+                if (s.patronB !== undefined) setPatronB(formatLabVal(s.patronB));
                 if (s.patronRed !== undefined) setPatronRed(s.patronRed);
                 if (s.patronGreen !== undefined) setPatronGreen(s.patronGreen);
                 if (s.patronBlue !== undefined) setPatronBlue(s.patronBlue);
@@ -442,13 +457,14 @@ export default function ColorMatch() {
     // ----------------------------------------------------------------
     // Search formulas
     // ----------------------------------------------------------------
-    const handleSearch = async () => {
+    const handleSearch = async (limitOverride?: number) => {
         const l = parseFloat(patronL);
         const a = parseFloat(patronA);
         const b = parseFloat(patronB);
         if (isNaN(l) || isNaN(a) || isNaN(b)) return;
 
-        console.log(`Iniciando búsqueda de color - L:${l}, A:${a}, B:${b}, límite:${maxResults}`);
+        const limit = limitOverride ?? maxResults;
+        console.log(`Iniciando búsqueda de color - L:${l}, A:${a}, B:${b}, límite:${limit}`);
         setIsSearching(true);
         setHasSearched(true);
         setSelectedMatch(null);
@@ -456,6 +472,12 @@ export default function ColorMatch() {
 
         try {
             const token = localStorage.getItem('token');
+            if (!token) {
+                localStorage.removeItem('userData');
+                navigate('/login');
+                return;
+            }
+
             const userDataStr = localStorage.getItem('userData');
             const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
             const headers: any = {
@@ -469,7 +491,7 @@ export default function ColorMatch() {
             const res = await fetch(`${API_BASE_URL}/api/color-match`, {
                 method: 'POST',
                 headers,
-                body: JSON.stringify({ l, a, b, limit: maxResults }),
+                body: JSON.stringify({ l, a, b, limit }),
             });
 
             if (res.ok) {
@@ -487,6 +509,10 @@ export default function ColorMatch() {
                 }));
                 console.log('[COLORMATCH] Resultados procesados con hex:', JSON.stringify(processedResults, null, 2));
                 setSearchResults(processedResults);
+            } else if (res.status === 401 || res.status === 403) {
+                localStorage.removeItem('token');
+                localStorage.removeItem('userData');
+                navigate('/login');
             }
         } catch (err) {
             console.error('Error searching colors:', err);
@@ -506,9 +532,23 @@ export default function ColorMatch() {
 
         const f = match.formula;
 
-        // Inicializar historial técnico y Lote
-        const loteExistente = f.LOTE;
-        const loteParaUsar = loteExistente || generateLote();
+        // Inicializar historial técnico y Lote (sin generar lote automático)
+        let loteParaUsar = '';
+        if (match.source === 'personal') {
+            if (Array.isArray(f.lotes) && f.lotes.length > 0) {
+                const ultimo = f.lotes[f.lotes.length - 1];
+                loteParaUsar = typeof ultimo === 'string' ? ultimo : (ultimo?.lote || ultimo?.LOTE || '');
+            } else if (f.LOTE) {
+                loteParaUsar = String(f.LOTE);
+            }
+        }
+        console.log('[ColorMatch][currentLote] handleSelectMatch:', {
+            formula: f.NOMBREFORMULA || f.NOMBRE,
+            source: match.source,
+            lotes: f.lotes,
+            loteField: f.LOTE,
+            loteParaUsar
+        });
         setCurrentLote(loteParaUsar);
 
         logTechnicalStep('INICIO', {
@@ -533,6 +573,12 @@ export default function ColorMatch() {
 
         try {
             const token = localStorage.getItem('token');
+            if (!token) {
+                localStorage.removeItem('userData');
+                navigate('/login');
+                return;
+            }
+
             const userDataStr = localStorage.getItem('userData');
             const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
             const headers: any = {
@@ -876,6 +922,12 @@ export default function ColorMatch() {
 
         try {
             const token = localStorage.getItem('token');
+            if (!token) {
+                localStorage.removeItem('userData');
+                navigate('/login');
+                return;
+            }
+
             const userDataStr = localStorage.getItem('userData');
             const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
             const headers: any = {
@@ -907,6 +959,12 @@ export default function ColorMatch() {
         if (!currentLote) return;
         try {
             const token = localStorage.getItem('token');
+            if (!token) {
+                localStorage.removeItem('userData');
+                navigate('/login');
+                return;
+            }
+
             const userDataStr = localStorage.getItem('userData');
             const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
             const headers: any = {
@@ -941,7 +999,7 @@ export default function ColorMatch() {
                         setComponentColors([]);
                         setPrepareAmount(1.0);
                     } else {
-                        navigate('/');
+                        navigate('/', { state: { activeView: 'colorimetria' } });
                     }
                 }} className="p-2 text-white hover:text-slate-200 transition-colors">
                     <ArrowLeft className="h-6 w-6 text-white" />
@@ -969,6 +1027,7 @@ export default function ColorMatch() {
                             setSampleA(null);
                             setSampleB(null);
                             setSampleDe(null);
+                            console.log('[ColorMatch][currentLote] Resetear búsqueda: limpiando currentLote (valor previo:', currentLote, ')');
                             setCurrentLote('');
                             setTechnicalLog([]);
                             localStorage.removeItem('color_match_restore');
@@ -1015,7 +1074,7 @@ export default function ColorMatch() {
                                         {patronHex ? 'Vista previa del color' : 'Ingresa valores L*a*b*'}
                                     </p>
                                     {patronHex && (
-                                        <p className="text-[10px] text-slate-500 font-mono uppercase tracking-wider">
+                                        <p className="text-[13px] text-slate-700 dark:text-slate-300 font-mono font-bold uppercase tracking-wider">
                                             L: {parseFloat(patronL).toFixed(2)} | a: {parseFloat(patronA).toFixed(2)} | b: {parseFloat(patronB).toFixed(2)}
                                         </p>
                                     )}
@@ -1130,7 +1189,10 @@ export default function ColorMatch() {
                                 {[5, 10, 20, 50].map((n) => (
                                     <button
                                         key={n}
-                                        onClick={() => setMaxResults(n)}
+                                        onClick={() => {
+                                            setMaxResults(n);
+                                            handleSearch(n);
+                                        }}
                                         className={`px-3 py-1.5 rounded-lg text-[10px] font-bold transition-all border ${maxResults === n
                                             ? 'bg-[#a38105]/20 border-[#a38105]/50 text-[#d4af37]'
                                             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-500 hover:border-slate-400 dark:hover:border-slate-600'
@@ -1145,7 +1207,7 @@ export default function ColorMatch() {
                         {/* Search Button */}
                         <motion.button
                             whileTap={{ scale: 0.97 }}
-                            onClick={handleSearch}
+                            onClick={() => handleSearch()}
                             disabled={!patronHex || isSearching}
                             className={`w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl ${patronHex && !isSearching
                                 ? 'bg-[#CC5200] text-white dark:text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
@@ -1190,6 +1252,13 @@ export default function ColorMatch() {
                                     return null;
                                 }
                                 const isSelected = selectedMatch === match;
+                                const lastLote = match.source === 'personal'
+                                    ? (Array.isArray(match.formula.lotes) && match.formula.lotes.length > 0
+                                        ? (typeof match.formula.lotes[match.formula.lotes.length - 1] === 'string'
+                                            ? match.formula.lotes[match.formula.lotes.length - 1]
+                                            : (match.formula.lotes[match.formula.lotes.length - 1]?.lote || match.formula.lotes[match.formula.lotes.length - 1]?.LOTE || ''))
+                                        : (match.formula.LOTE ? String(match.formula.LOTE) : ''))
+                                    : '';
                                 return (
                                     <motion.div
                                         key={`${match.source}-${match.formula.id || match.formula.ID}-${index}`}
@@ -1214,6 +1283,11 @@ export default function ColorMatch() {
                                                         <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 leading-tight">
                                                             {match.formula.NOMBREFORMULA || match.formula.NOMBRE || 'Sin nombre'}
                                                         </h3>
+                                                        {match.source === 'personal' && (match.formula.cliente?.NOMBRE || match.formula.CLIENTE || match.formula.NOMBRECLIENTE || match.formula.clienteNombre || match.formula.NOMBRECLI) && (
+                                                            <p className="text-[8px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                                                {match.formula.cliente?.NOMBRE || match.formula.CLIENTE || match.formula.NOMBRECLIENTE || match.formula.clienteNombre || match.formula.NOMBRECLI}
+                                                            </p>
+                                                        )}
                                                         <div className="flex items-center gap-2 mt-1">
                                                             {match.source === 'standard' ? (
                                                                 <>
@@ -1243,12 +1317,26 @@ export default function ColorMatch() {
                                                                     )}
                                                                 </>
                                                             )}
-                                                            {match.formula.CODIGO && (
+                                                            {match.source === 'standard' && match.formula.CODIGO && (
                                                                 <span className="text-[11px] text-slate-600 font-mono">
                                                                     {match.formula.CODIGO}
                                                                 </span>
                                                             )}
                                                         </div>
+                                                        {match.source === 'personal' && (match.formula.CODIGO || lastLote) && (
+                                                            <div className="flex items-center gap-2 mt-1">
+                                                                {match.formula.CODIGO && (
+                                                                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+                                                                        {match.formula.CODIGO}
+                                                                    </span>
+                                                                )}
+                                                                {lastLote && (
+                                                                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#a38105]/15 text-[#8a6c03] dark:text-[#d4af37] border border-[#a38105]/30 uppercase">
+                                                                        Lote: {lastLote}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                     <div className="text-right flex-shrink-0 ml-3">
                                                         <span className="text-lg font-mono font-black text-[#d4af37]">
@@ -1325,19 +1413,21 @@ export default function ColorMatch() {
                                     </div>
                                     <div>
                                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Lote de Trabajo</p>
-                                        <p className="text-sm font-mono font-bold text-slate-900 dark:text-white uppercase">{currentLote}</p>
+                                        <p className="text-sm font-mono font-bold text-slate-900 dark:text-white uppercase">{currentLote || 'SIN LOTES'}</p>
                                     </div>
                                 </div>
-                                <div className="text-right flex flex-col items-end gap-1">
-                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Estado</p>
-                                    <button
-                                        onClick={handleConsultHistory}
-                                        className="px-3 py-1 bg-[#a38105]/15 border border-[#a38105]/30 rounded-lg text-[10px] font-bold text-[#d4af37] hover:bg-[#a38105]/30 transition-all flex items-center gap-1.5"
-                                    >
-                                        <Search className="h-3 w-3" />
-                                        Ver Historial
-                                    </button>
-                                </div>
+                                {currentLote && (
+                                    <div className="text-right flex flex-col items-end gap-1">
+                                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Estado</p>
+                                        <button
+                                            onClick={handleConsultHistory}
+                                            className="px-3 py-1 bg-[#a38105]/15 border border-[#a38105]/30 rounded-lg text-[10px] font-bold text-[#d4af37] hover:bg-[#a38105]/30 transition-all flex items-center gap-1.5"
+                                        >
+                                            <Search className="h-3 w-3" />
+                                            Ver Historial
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Quantity Input */}
@@ -1411,7 +1501,7 @@ export default function ColorMatch() {
                                                     }}
                                                 />
                                                 <div className="min-w-0 flex-1">
-                                                    <p className="text-[10px] font-bold text-slate-900 dark:text-white truncate">{cc.code}</p>
+                                                    <p className="text-[15px] font-bold text-slate-900 dark:text-white truncate">{cc.code}</p>
                                                     <p className="text-[8px] font-bold uppercase text-slate-500">
                                                         {cc.isBase
                                                             ? cc.baseType === 'white' ? 'Base Blanca'
@@ -1421,7 +1511,7 @@ export default function ColorMatch() {
                                                         }
                                                     </p>
                                                 </div>
-                                                <div className="text-[9px] font-bold text-[#d4af37] text-right">
+                                                <div className="text-[18px] font-bold text-[#8a6c03] dark:text-[#b8941c] text-right">
                                                     {cc.calculatedQuantity !== undefined
                                                         ? cc.calculatedQuantity.toFixed(2)
                                                         : (((cc.ml || 0) * (normalizeDecimal(prepareAmount) || 0)).toFixed(2))

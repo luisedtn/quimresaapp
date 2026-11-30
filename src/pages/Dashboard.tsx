@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Menu,
@@ -31,6 +31,7 @@ type ActiveView = 'main' | 'colorimetria' | 'consumoproyectos';
 
 export default function Dashboard({ userData, onLogout, onUserDataChange }: DashboardProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isConnected, deviceInfo } = useNixDevice();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
@@ -40,7 +41,16 @@ export default function Dashboard({ userData, onLogout, onUserDataChange }: Dash
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
   // Control de vista: 'main' muestra los dos contenedores, 'colorimetria' o 'consumoproyectos'
-  const [activeView, setActiveView] = useState<ActiveView>('main');
+  const [activeView, setActiveView] = useState<ActiveView>(
+    (location.state as { activeView?: ActiveView } | null)?.activeView || 'main'
+  );
+
+  useEffect(() => {
+    const stateView = (location.state as { activeView?: ActiveView } | null)?.activeView;
+    if (stateView) {
+      setActiveView(stateView);
+    }
+  }, [location.state]);
 
   useEffect(() => {
     console.log("[DEBUG] Dashboard userData:", userData);

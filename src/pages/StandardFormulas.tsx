@@ -188,7 +188,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     return (
         <div className="min-h-screen bg-[#0A0F14] text-slate-200 font-sans flex flex-col overflow-x-hidden">
             <header className="fixed top-0 z-10 flex w-full items-center justify-between border-b border-black/10 bg-[#CC5200] shadow-lg px-4 py-4">
-                <button onClick={() => navigate(-1)} className="p-2 text-white hover:text-white/80 transition-colors">
+                <button onClick={() => navigate('/', { state: { activeView: 'colorimetria' } })} className="p-2 text-white hover:text-white/80 transition-colors">
                     <ArrowLeft className="h-6 w-6 text-white" />
                 </button>
                 <h1 className="text-lg font-semibold uppercase tracking-tight text-white">Fórmulas Standard</h1>

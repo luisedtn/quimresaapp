@@ -990,8 +990,8 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             L: { not: null, notIn: [''] },
             A: { not: null, notIn: [''] },
             B: { not: null, notIn: [''] },
-            FECHA: { not: '' },
-            FECHACREADA: { not: '' },
+            // FECHA y FECHACREADA son nullable en BD; no filtrar por ellas para no excluir
+            // fórmulas válidas que tengan esos campos en null o vacío.
         };
         if (idcliente) {
             personalWhere.IDCLIENTE = idcliente;
@@ -1007,7 +1007,7 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             }
         });
 
-        console.log(`[COLOR-MATCH] Candidatos Standard: ${standardMinData.length}, Personal: ${personalMinData.length}`);
+        console.log(`[COLOR-MATCH] Candidatos Standard: ${standardMinData.length}, Personal: ${personalMinData.length} (filtro IDCLIENTE: ${idcliente ?? 'ninguno'})`);
 
         // 3. Compute Delta E 2000 and collect IDs
         const allCandidates: any[] = [];
