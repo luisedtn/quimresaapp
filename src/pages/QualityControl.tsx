@@ -550,6 +550,8 @@ export default function QualityControl() {
         sampleFromQC?: { l: number; a: number; b: number; hex: string; name?: string };
         idFormula?: string;
         lote?: string;
+        returnTo?: string;
+        returnToDetail?: boolean;
       } | null;
 
       const hasNavData = !!(navState?.standardFromFormula || navState?.standardFromQC || navState?.sampleFromQC || navState?.idFormula);
@@ -572,6 +574,12 @@ export default function QualityControl() {
           if (parsed.lote) {
             setQcLote(parsed.lote);
             qcLoteRef.current = parsed.lote;
+          }
+          if (parsed.returnPath && !navState?.returnTo) {
+            setReturnPath(parsed.returnPath);
+          }
+          if (parsed.returnState && !navState?.returnToDetail) {
+            setReturnState(parsed.returnState);
           }
 
           if (parsed.standard || parsed.sample || parsed.formulaName || parsed.timestamp) {
@@ -717,12 +725,14 @@ export default function QualityControl() {
         sessionName: qcSessionName,
         sessionDesc: qcSessionDesc,
         idFormula: qcIdFormula || qcIdFormulaRef.current,
-        lote: qcLote || qcLoteRef.current
+        lote: qcLote || qcLoteRef.current,
+        returnPath: returnPath || prev?.returnPath || null,
+        returnState: returnState || prev?.returnState || null,
       };
       localStorage.setItem('qc_context', JSON.stringify(newCtx));
       return newCtx;
     });
-  }, [standard, sample, qcSessionName, qcSessionDesc, isSessionActive, qcIdFormula, qcLote]);
+  }, [standard, sample, qcSessionName, qcSessionDesc, isSessionActive, qcIdFormula, qcLote, returnPath, returnState]);
 
   const handleOpenScan = (mode: 'standard' | 'sample') => {
     setEscaneoMode(mode);

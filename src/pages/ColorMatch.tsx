@@ -368,6 +368,13 @@ export default function ColorMatch() {
             if (currentLote && selectedMatch) {
                 logTechnicalStep('LECTURA_PATRON', { l: rl, a: ra, b: rb }, 'Lectura de patrón con dispositivo');
             }
+
+            // Ejecutar búsqueda automáticamente tras obtener la lectura
+            handleSearch(undefined, {
+                l: parseFloat(rl.toFixed(2)),
+                a: parseFloat(ra.toFixed(2)),
+                b: parseFloat(rb.toFixed(2)),
+            });
         }
     };
 
@@ -457,10 +464,10 @@ export default function ColorMatch() {
     // ----------------------------------------------------------------
     // Search formulas
     // ----------------------------------------------------------------
-    const handleSearch = async (limitOverride?: number) => {
-        const l = parseFloat(patronL);
-        const a = parseFloat(patronA);
-        const b = parseFloat(patronB);
+    const handleSearch = async (limitOverride?: number, labOverride?: { l: number; a: number; b: number }) => {
+        const l = labOverride ? labOverride.l : parseFloat(patronL);
+        const a = labOverride ? labOverride.a : parseFloat(patronA);
+        const b = labOverride ? labOverride.b : parseFloat(patronB);
         if (isNaN(l) || isNaN(a) || isNaN(b)) return;
 
         const limit = limitOverride ?? maxResults;
@@ -812,9 +819,7 @@ export default function ColorMatch() {
         }));
         localStorage.setItem('qc_context', JSON.stringify(qcContext));
 
-        const returnTo = location.state?.returnTo || '/quality-control';
-
-        navigate(returnTo, {
+        navigate('/quality-control', {
             state: {
                 standardFromFormula: qcContext.standard,
                 sampleFromQC: qcContext.sample,
@@ -874,9 +879,7 @@ export default function ColorMatch() {
         }));
         localStorage.setItem('qc_context', JSON.stringify(qcContext));
 
-        const returnTo = location.state?.returnTo || '/quality-control';
-
-        navigate(returnTo, {
+        navigate('/quality-control', {
             state: {
                 standardFromFormula: {
                     l, a, b,
