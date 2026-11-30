@@ -200,8 +200,9 @@ app.post('/api/login', async (req: Request, res: Response): Promise<any> => {
         if (usuario.cliente.autorizado !== true || !usuario.autorizado) return res.status(403).json({ error: 'Acceso no autorizado' });
         const passwordMatch = await bcrypt.compare(password, usuario.pass || '');
         if (!passwordMatch) return res.status(401).json({ error: 'Credenciales inválidas' });
-        const token = jwt.sign({ id: usuario.id, email: usuario.name, typeuser: usuario.typeuser, permisos: usuario.permisos, idcliente: usuario.idcliente }, JWT_SECRET, { expiresIn: '8h' });
-        res.json({ message: 'Login exitoso', token, user: { id: usuario.id, name: usuario.name, empresa: usuario.cliente?.NOMBRE || 'Desconocido', typeuser: usuario.typeuser, idcliente: usuario.idcliente, permisos: usuario.permisos, issuper: usuario.cliente?.issuper === true } });
+        const issuper = usuario.cliente?.issuper === true;
+        const token = jwt.sign({ id: usuario.id, email: usuario.name, typeuser: usuario.typeuser, permisos: usuario.permisos, idcliente: usuario.idcliente, issuper }, JWT_SECRET, { expiresIn: '8h' });
+        res.json({ message: 'Login exitoso', token, user: { id: usuario.id, name: usuario.name, empresa: usuario.cliente?.NOMBRE || 'Desconocido', typeuser: usuario.typeuser, idcliente: usuario.idcliente, permisos: usuario.permisos, issuper } });
     } catch (error) {
         console.error('Login error:', error);
         res.status(500).json({ error: 'Error interno del servidor' });
@@ -954,7 +955,7 @@ function serverDeltaE2000(L1: number, a1: number, b1: number, L2: number, a2: nu
 app.post('/api/color-match', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
         const { l, a, b, limit = 10 } = req.body;
-        const { idcliente } = (req as any).user;
+        const { idcliente, issuper } = (req as any).user;
 
         if (l == null || a == null || b == null) {
             return res.status(400).json({ error: 'Se requieren valores L, a, b' });
@@ -968,7 +969,7 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             return res.status(400).json({ error: 'Valores L, a, b inválidos' });
         }
 
-        console.log(`[COLOR-MATCH] Buscando color L=${targetL}, a=${targetA}, b=${targetB} con límite=${limit}`);
+        console.log(`[COLOR-MATCH] Buscando color L=${targetL}, a=${targetA}, b=${targetB} con límite=${limit} | issuper=${issuper} | idcliente=${idcliente}`);
 
         // 1. Fetch minimal data for standard formulas (without heavy relations/columns)
         const standardMinData = await prisma.formula.findMany({
@@ -993,7 +994,9 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             // FECHA y FECHACREADA son nullable en BD; no filtrar por ellas para no excluir
             // fórmulas válidas que tengan esos campos en null o vacío.
         };
-        if (idcliente) {
+        // Si el cliente NO es super, filtrar solo sus fórmulas personales.
+        // Si es super (issuper=true), se devuelven todas las fórmulas personales.
+        if (!issuper && idcliente) {
             personalWhere.IDCLIENTE = idcliente;
         }
 
