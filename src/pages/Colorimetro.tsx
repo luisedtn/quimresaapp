@@ -217,12 +217,12 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                 <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#0A0F14]">
                     <div className="flex flex-col items-center gap-5">
                         <div className="relative">
-                            <div className="w-16 h-16 rounded-full bg-green-500/20 border-2 border-green-500/50 flex items-center justify-center">
-                                <BluetoothConnected className="w-8 h-8 text-green-400" />
+                            <div className="w-16 h-16 rounded-full bg-white border-2 border-[#005EC3] flex items-center justify-center">
+                                <BluetoothConnected className="w-8 h-8 text-[#005EC3]" />
                             </div>
-                            <div className="absolute -inset-2 rounded-full border border-green-500/20 animate-ping" />
+                            <div className="absolute -inset-2 rounded-full border border-[#005EC3]/40 animate-ping" />
                         </div>
-                        <p className="text-sm font-bold uppercase tracking-widest text-green-400">Dispositivo conectado</p>
+                        <p className="text-sm font-bold uppercase tracking-widest text-white">Dispositivo conectado</p>
                         <p className="text-[10px] text-slate-500 uppercase tracking-widest">Regresando...</p>
                     </div>
                 </div>
@@ -241,7 +241,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                     <p className="text-[10px] text-white/70 uppercase tracking-widest mt-1">Escaneo de Color Bluetooth · Nix Sensor</p>
                     {isConnected && deviceInfo && (
                         <div className="flex items-center gap-1.5 mt-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#005EC3] animate-pulse"></span>
                             <p className="text-[9px] text-white/60 truncate max-w-[180px]" title={deviceInfo.name}>
                                 {deviceInfo.name}
                             </p>
@@ -272,11 +272,11 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
 
                 {/* Soporte del navegador */}
                 {!isSupported && (
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-red-500/10 border border-red-500/20 rounded-xl p-6 mb-6">
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-6 mb-6">
                         <div className="flex items-start gap-3">
-                            <AlertTriangle className="w-6 h-6 text-red-400 flex-shrink-0 mt-0.5" />
+                            <AlertTriangle className="w-6 h-6 text-amber-400 flex-shrink-0 mt-0.5" />
                             <div>
-                                <h3 className="text-red-400 font-bold">Navegador No Compatible</h3>
+                                <h3 className="text-amber-400 font-bold">Navegador No Compatible</h3>
                                 <p className="text-sm text-slate-300 mt-1">
                                     Web Bluetooth no está disponible en este navegador. Por favor use <strong>Google Chrome</strong>, <strong>Microsoft Edge</strong> u <strong>Opera</strong> en su última versión.
                                 </p>
@@ -287,18 +287,18 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
 
                 {/* Error */}
                 <AnimatePresence>
-                    {error && (
+                    {error && error !== 'Nuevo escaneo iniciado' && (
                         <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                            className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 mb-6 flex items-center justify-between">
-                            <span className="text-red-400 text-sm font-medium">{error}</span>
-                            <button onClick={clearError} className="text-red-400 hover:text-red-300 text-xs underline">Cerrar</button>
+                            className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-4 mb-6 flex items-center justify-between">
+                            <span className="text-amber-400 text-sm font-medium">{error}</span>
+                            <button onClick={clearError} className="text-amber-400 hover:text-amber-300 text-xs underline">Cerrar</button>
                         </motion.div>
                     )}
                     {saveMessage.text && (
                         <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                             className={`p-4 rounded-xl mb-6 text-sm font-semibold ${saveMessage.type === 'error'
-                                ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                                : 'bg-green-500/10 text-green-400 border border-green-500/20'
+                                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/25'
+                                : 'bg-blue-500/10 text-blue-400 border border-blue-500/25'
                                 }`}>
                             {saveMessage.text}
                         </motion.div>
@@ -311,12 +311,12 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                     {/* Estado del dispositivo */}
                     <div className="lg:col-span-1 elegant-card p-6 flex flex-col items-center justify-between min-h-[310px]">
                         <div className="w-full flex flex-col items-center">
-                            <div className={`w-20 h-20 rounded-full flex items-center justify-center transition-all duration-500 mb-4 ${isConnected ? 'bg-green-500/20 border-2 border-green-500/50' :
-                                isScanning || isConnecting ? 'bg-blue-500/20 border-2 border-blue-500/50 animate-pulse' :
-                                    'bg-slate-800 border-2 border-slate-700'
+                            <div className={`w-20 h-20 rounded-full flex items-center justify-center transition-all duration-500 mb-4 ${isConnected ? 'bg-white border-2 border-[#005EC3]' :
+                                isScanning || isConnecting ? 'bg-white border-2 border-[#005EC3] animate-pulse' :
+                                    'bg-white border-2 border-slate-300'
                                 }`}>
-                                {isConnected ? <BluetoothConnected className="w-9 h-9 text-green-400" /> :
-                                    isScanning || isConnecting ? <BluetoothSearching className="w-9 h-9 text-blue-400 animate-spin" /> :
+                                {isConnected ? <BluetoothConnected className="w-9 h-9 text-[#005EC3]" /> :
+                                    isScanning || isConnecting ? <BluetoothSearching className="w-9 h-9 text-[#005EC3] animate-spin" /> :
                                         <BluetoothOff className="w-9 h-9 text-slate-500" />
                                 }
                             </div>
@@ -325,7 +325,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                 <p className="text-sm font-bold text-slate-800 dark:text-white mb-2">{status}</p>
                                 {isConnected && deviceInfo && (
                                     <div className="flex items-center justify-center gap-1.5 mt-1 mb-2">
-                                        <Battery className="w-4 h-4 text-green-500 dark:text-green-400" />
+                                        <Battery className="w-4 h-4 text-blue-500 dark:text-blue-400" />
                                         <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{deviceInfo.batteryLevel}%</span>
                                     </div>
                                 )}
@@ -369,7 +369,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                     {(isScanning || isConnecting) && (
                                         <button
                                             onClick={cancelScan}
-                                            className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-red-600/20 hover:bg-red-600/40 border border-red-600/30 text-red-400 hover:text-red-300 rounded-lg font-bold uppercase tracking-widest text-xs transition-all"
+                                            className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-white rounded-lg font-bold uppercase tracking-widest text-xs transition-all"
                                         >
                                             <BluetoothOff className="w-4 h-4" /> Cancelar búsqueda
                                         </button>
@@ -393,7 +393,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                     </button>
                                     <button
                                         onClick={disconnect}
-                                        className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-red-600/20 hover:bg-red-600/40 text-red-600 dark:text-red-400 rounded-lg font-bold uppercase tracking-widest text-xs transition-all"
+                                        className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-white rounded-lg font-bold uppercase tracking-widest text-xs transition-all"
                                     >
                                         <BluetoothOff className="w-4 h-4" /> Desconectar
                                     </button>
@@ -440,8 +440,8 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                             <div className="flex-shrink-0 text-right">
                                                 <p className="text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>{dev.rssi} dBm</p>
                                                 <div className="flex items-center justify-end gap-1 mt-0.5">
-                                                    <span className={`w-1.5 h-1.5 rounded-full ${dev.rssi > -60 ? 'bg-green-400' : dev.rssi > -80 ? 'bg-yellow-400' : 'bg-red-400'}`}></span>
-                                                    <p className={`text-[9px] font-bold uppercase tracking-wider ${dev.rssi > -60 ? 'text-green-400' : dev.rssi > -80 ? 'text-yellow-400' : 'text-red-400'}`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${dev.rssi > -60 ? 'bg-blue-400' : dev.rssi > -80 ? 'bg-amber-400' : 'bg-orange-400'}`}></span>
+                                                    <p className={`text-[9px] font-bold uppercase tracking-wider ${dev.rssi > -60 ? 'text-blue-400' : dev.rssi > -80 ? 'text-amber-400' : 'text-orange-400'}`}>
                                                         {dev.rssi > -60 ? 'Fuerte' : dev.rssi > -80 ? 'Media' : 'Baja'}
                                                     </p>
                                                 </div>
@@ -450,7 +450,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                     ))}
                                     <button
                                         onClick={cancelScan}
-                                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-red-600/20 hover:bg-red-600/40 border border-red-600/30 text-red-400 hover:text-red-300 rounded-xl font-bold uppercase tracking-widest text-xs transition-all"
+                                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-white rounded-xl font-bold uppercase tracking-widest text-xs transition-all"
                                     >
                                         Cancelar
                                     </button>
@@ -745,7 +745,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                 Historial de Mediciones ({displayMeasurements.length})
                             </h3>
                             <button onClick={() => setShowClearConfirm(true)}
-                                className="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300 uppercase tracking-widest font-bold">
+                                className="flex items-center gap-1 text-[10px] text-amber-400 hover:text-amber-300 uppercase tracking-widest font-bold">
                                 <Trash2 className="w-3 h-3" /> Limpiar
                             </button>
                         </div>
@@ -769,7 +769,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                                                 L*{formatDecimals(m.color.L)} a*{formatDecimals(m.color.a)} b*{formatDecimals(m.color.b)}
                                                 {dE !== null && (
-                                                    <span className={`ml-2 font-bold ${dE < 1 ? 'text-green-600 dark:text-green-400' : dE < 3 ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-600 dark:text-red-400'}`}>
+                                                    <span className={`ml-2 font-bold ${dE < 1 ? 'text-blue-600 dark:text-blue-400' : dE < 3 ? 'text-amber-600 dark:text-amber-400' : 'text-orange-600 dark:text-orange-400'}`}>
                                                         ΔE={formatDecimals(dE)}
                                                     </span>
                                                 )}
@@ -779,7 +779,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                         {/* Eliminar */}
                                         <button
                                             onClick={() => setPendingDelete(m.timestamp)}
-                                            className="flex items-center gap-1 px-2 py-2 bg-red-500/10 hover:bg-red-500/30 text-red-400 rounded-lg text-[10px] font-bold uppercase tracking-widest transition-all flex-shrink-0"
+                                            className="flex items-center gap-1 px-2 py-2 bg-slate-200/60 dark:bg-slate-800/80 hover:bg-amber-500/20 text-slate-700 dark:text-white hover:text-amber-400 rounded-lg text-[10px] font-bold uppercase tracking-widest transition-all flex-shrink-0"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -826,7 +826,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
                                             removeMeasurement(pendingDelete);
                                             setPendingDelete(null);
                                         }}
-                                        className="flex-1 px-6 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-red-900/20"
+                                        className="flex-1 px-6 py-3 rounded-xl bg-[var(--accent-orange)] hover:bg-[var(--accent-orange-hover)] text-white text-xs font-bold uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-[var(--accent-orange)]/20"
                                     >
                                         Eliminar
                                     </button>

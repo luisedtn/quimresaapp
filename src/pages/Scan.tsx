@@ -211,7 +211,7 @@ export default function Scan({ userData, onLogout }: ScanProps) {
       {/* Header */}
       <header className="fixed top-0 z-10 flex w-full items-center justify-between border-b border-black/10 bg-[#CC5200] shadow-lg px-4 py-4">
         <div className="flex items-center gap-2">
-          <button onClick={() => navigate('/')} className="p-2 text-white/70 hover:text-white transition-colors">
+          <button onClick={() => navigate('/colorimetro')} className="p-2 text-white/70 hover:text-white transition-colors">
             <ArrowLeft className="h-6 w-6 text-white" />
           </button>
           <h1 className="text-lg font-semibold uppercase tracking-tight text-white">Escaneo único</h1>
@@ -417,14 +417,6 @@ export default function Scan({ userData, onLogout }: ScanProps) {
 
                     </p>
                   )}
-                  {dE !== null && !historyMeasurement && (
-                    <div className="flex items-center gap-2 ml-2 pl-2 border-l border-slate-200 dark:border-slate-800">
-                      <span className="text-[10px] uppercase font-bold tracking-widest text-slate-700 dark:text-slate-400">ΔE:</span>
-                      <span className={`text-[10px] font-bold ${dE < 1.0 ? 'text-green-600 dark:text-green-400' : dE < 2.5 ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-600 dark:text-red-400'}`}>
-                        {dE.toFixed(2)}
-                      </span>
-                    </div>
-                  )}
                 </div>
                 {displayMeasurement && (
                   <p className="text-slate-700 dark:text-slate-400 text-[10px] uppercase font-bold tracking-widest">
@@ -548,6 +540,18 @@ export default function Scan({ userData, onLogout }: ScanProps) {
                             )}
                             {settings.displayColorFields.includes('LCH(ab)') && (
                               <span>LCH {fmt(m.color.L)},{fmt(m.color.C)},{fmt(m.color.H)}°</span>
+                            )}
+                            {settings.displayColorFields.includes('CIEXYZ') && (
+                              <span>XYZ {fmt(m.color.X)},{fmt(m.color.Y)},{fmt(m.color.Z)}</span>
+                            )}
+                            {settings.displayColorFields.includes('CMYK') && (
+                              <span>CMYK {fmt(m.color.cmyk.C)}%,{fmt(m.color.cmyk.M)}%,{fmt(m.color.cmyk.Y)}%,{fmt(m.color.cmyk.K)}%</span>
+                            )}
+                            {settings.displayColorFields.includes('LRV') && (
+                              <span>LRV {m.color.LRV}</span>
+                            )}
+                            {settings.displayColorFields.includes('Density') && (
+                              <span>Dens {m.color.Density}</span>
                             )}
                           </div>
                         </div>
