@@ -360,6 +360,7 @@ export default function ColorMatch() {
             const rl = result.color.L;
             const ra = result.color.a;
             const rb = result.color.b;
+            isRestoringRef.current = true;
             setPatronL(rl.toFixed(2));
             setPatronA(ra.toFixed(2));
             setPatronB(rb.toFixed(2));
@@ -1566,7 +1567,7 @@ export default function ColorMatch() {
                             <div className="absolute top-0 left-0 h-20 w-20 animate-spin rounded-full border-4 border-[#CC5200] border-t-transparent" />
                         </div>
                         <h3 className="text-xl font-bold text-white tracking-tight">Capturando Color...</h3>
-                        <p className="text-slate-600 dark:text-slate-400 text-sm mt-2 font-medium uppercase tracking-widest animate-pulse">Leyendo valores del sensor</p>
+                        <p className="text-orange-200 text-sm mt-2 font-medium tracking-widest animate-pulse">Realizando lectura de color</p>
                     </motion.div>
                 )}
             </AnimatePresence>
