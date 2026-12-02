@@ -131,24 +131,33 @@ export default function ColorMatch() {
         }
 
         const timer = setTimeout(async () => {
+            console.log(`[CLIENT-SEARCH] Iniciando búsqueda de clientes con texto="${query}" (campo: NOMBRE)`);
             setIsSearchingClients(true);
+            setShowClientDropdown(true);
             try {
                 const token = localStorage.getItem('token');
-                if (!token) return;
-                const res = await fetch(`${API_BASE_URL}/api/clientes?q=${encodeURIComponent(query)}`, {
+                if (!token) {
+                    console.warn('[CLIENT-SEARCH] Sin token de autenticación');
+                    return;
+                }
+                const url = `${API_BASE_URL}/api/clientes?q=${encodeURIComponent(query)}`;
+                console.log(`[CLIENT-SEARCH] Consultando: ${url}`);
+                const res = await fetch(url, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
+                console.log(`[CLIENT-SEARCH] Respuesta HTTP: ${res.status}`);
                 if (res.ok) {
                     const data = await res.json();
+                    console.log(`[CLIENT-SEARCH] Clientes encontrados: ${data.length}`, data.map((c: any) => ({ CODIGO: c.CODIGO, NOMBRE: c.NOMBRE })));
                     setClientSuggestions(data);
                     setShowClientDropdown(true);
                 }
             } catch (err) {
-                console.error('Error buscando clientes:', err);
+                console.error('[CLIENT-SEARCH] Error buscando clientes:', err);
             } finally {
                 setIsSearchingClients(false);
             }
-        }, 250);
+        }, 450);
 
         return () => clearTimeout(timer);
     }, [clientSearchText, selectedClient]);
@@ -1167,7 +1176,7 @@ export default function ColorMatch() {
                                         initial={{ height: 0, opacity: 0 }}
                                         animate={{ height: 'auto', opacity: 1 }}
                                         exit={{ height: 0, opacity: 0 }}
-                                        className="overflow-hidden"
+                                        className="overflow-visible"
                                     >
                                         <div className="space-y-3 pt-2 pb-2">
                                             <div className="flex flex-col gap-1">

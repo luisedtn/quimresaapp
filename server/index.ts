@@ -361,11 +361,13 @@ app.delete('/api/usuarios/:id', authenticateToken, async (req: Request, res: Res
 app.get('/api/clientes', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+        console.log(`[API /api/clientes] Buscando clientes | q="${q}" | filtro: ${q ? 'cliente.NOMBRE contains q' : 'sin filtro (todos)'}`);
         const clientes = await prisma.cliente.findMany({
             where: q ? { NOMBRE: { contains: q } } : undefined,
             orderBy: { NOMBRE: 'asc' },
             take: q ? 20 : undefined,
         });
+        console.log(`[API /api/clientes] Registros encontrados: ${clientes.length}`);
         res.json(clientes);
     } catch (error) {
         console.error('Error al obtener clientes:', error);
