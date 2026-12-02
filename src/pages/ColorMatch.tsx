@@ -115,6 +115,43 @@ export default function ColorMatch() {
 
     // Toggle manual input
     const [inputMode, setInputMode] = useState<'device' | 'manual'>('manual');
+    const [formulaNameSearch, setFormulaNameSearch] = useState('');
+    const [clientSearchText, setClientSearchText] = useState('');
+    const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(null);
+    const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+    const [showClientDropdown, setShowClientDropdown] = useState(false);
+    const [isSearchingClients, setIsSearchingClients] = useState(false);
+
+    useEffect(() => {
+        const query = clientSearchText.trim();
+        if (query.length < 3 || (selectedClient && selectedClient.NOMBRE === query)) {
+            setClientSuggestions([]);
+            if (query.length < 3) setShowClientDropdown(false);
+            return;
+        }
+
+        const timer = setTimeout(async () => {
+            setIsSearchingClients(true);
+            try {
+                const token = localStorage.getItem('token');
+                if (!token) return;
+                const res = await fetch(`${API_BASE_URL}/api/clientes?q=${encodeURIComponent(query)}`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    setClientSuggestions(data);
+                    setShowClientDropdown(true);
+                }
+            } catch (err) {
+                console.error('Error buscando clientes:', err);
+            } finally {
+                setIsSearchingClients(false);
+            }
+        }, 250);
+
+        return () => clearTimeout(timer);
+    }, [clientSearchText, selectedClient]);
 
     // Search & results
     const [searchResults, setSearchResults] = useState<MatchResult[]>([]);
@@ -469,10 +506,15 @@ export default function ColorMatch() {
         const l = labOverride ? labOverride.l : parseFloat(patronL);
         const a = labOverride ? labOverride.a : parseFloat(patronA);
         const b = labOverride ? labOverride.b : parseFloat(patronB);
-        if (isNaN(l) || isNaN(a) || isNaN(b)) return;
+        const hasLab = !isNaN(l) && !isNaN(a) && !isNaN(b);
+        const trimmedFormulaName = formulaNameSearch.trim();
+        const hasFormulaName = trimmedFormulaName.length > 0;
+        const hasClient = selectedClient !== null;
+
+        if (!hasLab && !hasFormulaName && !hasClient) return;
 
         const limit = limitOverride ?? maxResults;
-        console.log(`Iniciando búsqueda de color - L:${l}, A:${a}, B:${b}, límite:${limit}`);
+        console.log(`Iniciando búsqueda de color - L:${hasLab ? l : 'N/A'}, A:${hasLab ? a : 'N/A'}, B:${hasLab ? b : 'N/A'}, formula:${trimmedFormulaName || 'N/A'}, cliente:${selectedClient?.CODIGO ?? 'N/A'}, límite:${limit}`);
         setIsSearching(true);
         setHasSearched(true);
         setSelectedMatch(null);
@@ -499,7 +541,12 @@ export default function ColorMatch() {
             const res = await fetch(`${API_BASE_URL}/api/color-match`, {
                 method: 'POST',
                 headers,
-                body: JSON.stringify({ l, a, b, limit }),
+                body: JSON.stringify({
+                    ...(hasLab ? { l, a, b } : {}),
+                    ...(hasFormulaName ? { formulaName: trimmedFormulaName } : {}),
+                    ...(hasClient ? { clientId: selectedClient!.CODIGO } : {}),
+                    limit,
+                }),
             });
 
             if (res.ok) {
@@ -1122,6 +1169,99 @@ export default function ColorMatch() {
                                         exit={{ height: 0, opacity: 0 }}
                                         className="overflow-hidden"
                                     >
+                                        <div className="space-y-3 pt-2 pb-2">
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-600 dark:text-slate-400">
+                                                    Nombre de Fórmula
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={formulaNameSearch}
+                                                    onChange={(e) => setFormulaNameSearch(e.target.value)}
+                                                    placeholder="Ej: Rojo Carmín..."
+                                                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                                />
+                                            </div>
+
+                                            <div className="flex flex-col gap-1 relative">
+                                                <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-600 dark:text-slate-400">
+                                                    Cliente
+                                                </label>
+                                                <div className="relative">
+                                                    <input
+                                                        type="text"
+                                                        value={clientSearchText}
+                                                        onChange={(e) => {
+                                                            setClientSearchText(e.target.value);
+                                                            if (selectedClient && e.target.value !== selectedClient.NOMBRE) {
+                                                                setSelectedClient(null);
+                                                            }
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter' && showClientDropdown && clientSuggestions.length > 0) {
+                                                                e.preventDefault();
+                                                                const first = clientSuggestions[0];
+                                                                setSelectedClient(first);
+                                                                setClientSearchText(first.NOMBRE);
+                                                                setShowClientDropdown(false);
+                                                            }
+                                                        }}
+                                                        onFocus={() => {
+                                                            if (clientSuggestions.length > 0 && !selectedClient) {
+                                                                setShowClientDropdown(true);
+                                                            }
+                                                        }}
+                                                        onBlur={() => {
+                                                            setTimeout(() => setShowClientDropdown(false), 150);
+                                                        }}
+                                                        placeholder="Escriba 3+ caracteres para buscar cliente..."
+                                                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl py-2.5 px-3 pr-8 text-sm text-slate-900 dark:text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                                    />
+                                                    {(clientSearchText || selectedClient) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setClientSearchText('');
+                                                                setSelectedClient(null);
+                                                                setClientSuggestions([]);
+                                                                setShowClientDropdown(false);
+                                                            }}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold"
+                                                            title="Limpiar cliente"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                {showClientDropdown && (
+                                                    <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl shadow-lg">
+                                                        {isSearchingClients ? (
+                                                            <div className="px-3 py-2 text-xs text-slate-500">Buscando clientes...</div>
+                                                        ) : clientSuggestions.length === 0 ? (
+                                                            <div className="px-3 py-2 text-xs text-slate-500">No se encontraron clientes</div>
+                                                        ) : (
+                                                            clientSuggestions.map((c) => (
+                                                                <button
+                                                                    key={c.CODIGO}
+                                                                    type="button"
+                                                                    onMouseDown={(e) => {
+                                                                        e.preventDefault();
+                                                                        setSelectedClient(c);
+                                                                        setClientSearchText(c.NOMBRE);
+                                                                        setShowClientDropdown(false);
+                                                                    }}
+                                                                    className="w-full text-left px-3 py-2 text-xs text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border-b last:border-b-0 border-slate-100 dark:border-slate-800"
+                                                                >
+                                                                    {c.NOMBRE}
+                                                                </button>
+                                                            ))
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
                                         <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2">
                                             {[
                                                 { label: 'L*', value: patronL },
@@ -1212,8 +1352,8 @@ export default function ColorMatch() {
                         <motion.button
                             whileTap={{ scale: 0.97 }}
                             onClick={() => handleSearch()}
-                            disabled={!patronHex || isSearching}
-                            className={`w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl ${patronHex && !isSearching
+                            disabled={(!patronHex && !formulaNameSearch.trim() && !selectedClient) || isSearching}
+                            className={`w-full flex items-center justify-center gap-3 py-4 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl ${(patronHex || formulaNameSearch.trim() || selectedClient) && !isSearching
                                 ? 'bg-[#CC5200] text-white dark:text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
                                 : 'bg-white dark:bg-white text-slate-600 border border-slate-300 dark:border-slate-800 cursor-not-allowed'
                                 }`}

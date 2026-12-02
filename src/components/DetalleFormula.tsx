@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Beaker, User, Calendar, Droplets, MessageSquare, ClipboardList, Activity, Loader2, FileText, AlertTriangle, Layers } from 'lucide-react';
+import { X, Beaker, User, Calendar, Droplets, MessageSquare, ClipboardList, Activity, Loader2, FileText, AlertTriangle, Layers, ChevronDown, Check } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../config';
@@ -126,6 +126,7 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
     const navigate = useNavigate();
     const [lotesPersonales, setLotesPersonales] = useState<any[]>([]);
     const [selectedLoteIndex, setSelectedLoteIndex] = useState<number>(0);
+    const [isLoteModalOpen, setIsLoteModalOpen] = useState<boolean>(false);
     const [activeTab, setActiveTab] = useState<'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad'>(initialTab || 'mezcla');
 
     // Sincronizar activeTab cuando initialTab cambie o se abra el componente
@@ -157,6 +158,16 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
         }
         return null;
     });
+
+    const [liters, setLiters] = useState<string>(() => {
+        const val = parseFloat(String(formula?.ENVASE ?? '1'));
+        return !isNaN(val) && val > 0 ? String(val) : '1';
+    });
+
+    useEffect(() => {
+        const val = parseFloat(String(formula?.ENVASE ?? '1'));
+        setLiters(!isNaN(val) && val > 0 ? String(val) : '1');
+    }, [formula]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -405,6 +416,20 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
         return { backgroundColor: cc.rgb || '#555555' };
     };
 
+    const formatDateParts = (dateStr: string) => {
+        if (!dateStr) return { date: '', time: '' };
+        try {
+            const d = new Date(dateStr);
+            if (isNaN(d.getTime())) return { date: dateStr, time: '' };
+            return {
+                date: d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                time: d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: true })
+            };
+        } catch {
+            return { date: dateStr, time: '' };
+        }
+    };
+
     const formatDate = (dateStr: string) => {
         if (!dateStr) return '';
         try {
@@ -479,19 +504,25 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
     const calculatedMixtureDensity = totalRawVolume > 0 ? (totalRawMass / totalRawVolume) : 1.0;
     const volumeFactor = calculatedMixtureDensity;
 
+    const parsedLiters = parseFloat(liters);
+    const litersFactor = isSuper && !isNaN(parsedLiters) && parsedLiters >= 0 ? parsedLiters : 1;
+
     let finalMassSum = 0;
     const processedIngredients = ingredientsWithPhysics.map(ing => {
-        const finalVol = ing.mass * volumeFactor;
+        const baseVol = ing.mass * volumeFactor;
+        const finalVol = baseVol * litersFactor;
         finalMassSum += finalVol;
         return {
             ...ing,
             ml: finalVol,
-            grams: ing.mass,
-            percentage: (finalVol / 10)
+            grams: ing.mass * litersFactor,
+            percentage: (baseVol / 10)
         };
     });
 
-    const mixtureDensityDisplay = totalRawVolume > 0 ? (finalMassSum / 1000) : calculatedMixtureDensity;
+    const mixtureDensityDisplay = totalRawVolume > 0
+        ? (litersFactor > 0 ? (finalMassSum / (1000 * litersFactor)) : calculatedMixtureDensity)
+        : calculatedMixtureDensity;
 
     // Lista efectiva de lotes: lotes desde la tabla formpersonaleslote o lote propio de la fórmula si existe
     const effectiveLotes = (lotesPersonales && lotesPersonales.length > 0)
@@ -849,6 +880,42 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                         </motion.div>
                                     )}
 
+                                    {/* Metadatos de la Fórmula: Producto, Carta, Sustrato, Viscosidad, Proyecto, Último Lote */}
+                                    <div className="grid grid-cols-2 gap-3 mb-6">
+                                        {[
+                                            { label: 'Producto', value: formula.PRODUCTO, showAlways: true },
+                                            { label: 'Carta', value: formula.carta?.CARTA || formula.CARTA, showAlways: true },
+                                            { label: 'Sustrato', value: formula.SUSTRATO, showAlways: true },
+                                            { label: 'Último Lote', value: latestLote, showAlways: false },
+                                            { label: 'Viscosidad', value: formula.VISCOSIDAD, showAlways: false },
+                                            { label: 'Proyecto', value: formula.PROYECTO, showAlways: false }
+                                        ]
+                                            .filter(item => item.showAlways || (item.value !== undefined && item.value !== null && String(item.value).trim() !== ''))
+                                            .map(({ label, value }) => (
+                                                <div
+                                                    key={label}
+                                                    className="p-4 rounded-xl"
+                                                    style={{
+                                                        backgroundColor: 'var(--bg-ingredient-card)',
+                                                        border: '1px solid var(--border-ingredient-card)'
+                                                    }}
+                                                >
+                                                    <p
+                                                        className="text-[9px] font-bold uppercase tracking-widest mb-1"
+                                                        style={{ color: 'var(--text-muted)' }}
+                                                    >
+                                                        {label}
+                                                    </p>
+                                                    <p
+                                                        className="text-xs font-medium truncate"
+                                                        style={{ color: 'var(--text-secondary)' }}
+                                                    >
+                                                        {value || 'N/A'}
+                                                    </p>
+                                                </div>
+                                            ))}
+                                    </div>
+
                                     {/* Lotes de Fórmula Personal */}
                                     {formula.NOMBREFORMULA && lotesPersonales && lotesPersonales.length > 0 && (
                                         <div className="mb-6 space-y-3">
@@ -857,56 +924,82 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                                 <table className="w-full text-left text-xs">
                                                     <thead className="bg-black/20" style={{ color: 'var(--text-muted)' }}>
                                                         <tr>
-                                                            <th className="p-3 font-semibold">Lote</th>
-                                                            <th className="p-3 font-semibold">L*</th>
-                                                            <th className="p-3 font-semibold">a*</th>
-                                                            <th className="p-3 font-semibold">b*</th>
-                                                            <th className="p-3 text-center font-semibold">Acción</th>
+                                                            <th className="px-1 py-3 text-center font-semibold">Lote</th>
+                                                            <th className="px-2 py-3 text-center font-semibold">L*</th>
+                                                            <th className="px-2 py-3 text-center font-semibold">a*</th>
+                                                            <th className="px-2 py-3 text-center font-semibold">b*</th>
+                                                            <th className="px-2 py-3 text-center font-semibold w-1 whitespace-nowrap">Acción</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
-                                                        {lotesPersonales.map((lote: any, idx: number) => (
-                                                            <tr key={idx} className="transition-colors hover:bg-white/5 border-b last:border-b-0" style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-ingredient-card)' }}>
-                                                                <td className="p-3">
-                                                                    <div className="font-medium">{lote.LOTE}</div>
-                                                                    <div className="flex items-center gap-2 mt-0.5">
-                                                                        <span className="text-[10px] opacity-60">{formatDate(lote.FECHA)}</span>
-                                                                        <span className="text-[10px] font-bold font-mono" style={{ color: parseFloat(lote.DELTA || '0') < 1 ? '#34d399' : '#f87171' }}>ΔE {parseFloat(lote.DELTA || '0').toFixed(2)}</span>
-                                                                    </div>
-                                                                </td>
-                                                                <td className="p-3 font-mono">{parseFloat(lote.LO || '0').toFixed(2)}</td>
-                                                                <td className="p-3 font-mono">{parseFloat(lote.AO || '0').toFixed(2)}</td>
-                                                                <td className="p-3 font-mono">{parseFloat(lote.BO || '0').toFixed(2)}</td>
-                                                                <td className="p-3 text-center">
-                                                                    <button
-                                                                        onClick={() => {
-                                                                            onClose();
-                                                                            navigate('/quality-control', {
-                                                                                state: {
-                                                                                    standardFromFormula: {
-                                                                                        l: parseFloat(lote.LO || '0'),
-                                                                                        a: parseFloat(lote.AO || '0'),
-                                                                                        b: parseFloat(lote.BO || '0'),
-                                                                                        name: `${formula.NOMBREFORMULA} - Lote ${lote.LOTE}`
-                                                                                    },
-                                                                                    idFormula: lote.IDFORMULA || formula.IDFORMULA || formula.ID ? String(lote.IDFORMULA || formula.IDFORMULA || formula.ID) : undefined,
-                                                                                    lote: lote.LOTE || formula.LOTE ? String(lote.LOTE || formula.LOTE) : undefined,
-                                                                                    formulaName: formula.NOMBREFORMULA || undefined,
-                                                                                    returnTo: '/formulas',
-                                                                                    sourceFrom: 'formulas',
-                                                                                    returnToDetail: true,
-                                                                                    formulaData: formula,
-                                                                                    initialTab: 'mezcla'
-                                                                                }
-                                                                            });
-                                                                        }}
-                                                                        className="bg-[#CC5200] hover:bg-[#b84a00] text-white px-3 py-1.5 rounded-lg font-bold text-[10px] tracking-wider transition-colors"
-                                                                    >
-                                                                        QC
-                                                                    </button>
-                                                                </td>
-                                                            </tr>
-                                                        ))}
+                                                        {(() => {
+                                                            const lote = lotesPersonales[selectedLoteIndex] || lotesPersonales[0];
+                                                            return (
+                                                                <tr className="transition-colors hover:bg-white/5 border-b last:border-b-0" style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-ingredient-card)' }}>
+                                                                    <td className="px-1 py-3">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setIsLoteModalOpen(true)}
+                                                                            className="w-full max-w-[180px] flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:brightness-110 cursor-pointer"
+                                                                            style={{
+                                                                                backgroundColor: 'var(--bg-input, rgba(0,0,0,0.25))',
+                                                                                color: 'var(--text-primary)',
+                                                                                border: '1px solid var(--border-ingredient-card)'
+                                                                            }}
+                                                                        >
+                                                                            <span className="truncate">{lote.LOTE}</span>
+                                                                            <ChevronDown size={14} className="flex-shrink-0 opacity-70" />
+                                                                        </button>
+                                                                        {(() => {
+                                                                            const { date, time } = formatDateParts(lote.FECHA);
+                                                                            return (
+                                                                                <div className="flex items-center justify-between gap-2 mt-1.5 max-w-[180px]">
+                                                                                    <div className="flex flex-col text-[10px] opacity-60 leading-tight">
+                                                                                        <span>{date}</span>
+                                                                                        {time && <span>{time}</span>}
+                                                                                    </div>
+                                                                                    <div className="flex flex-col items-center justify-center text-center font-bold font-mono leading-tight" style={{ color: parseFloat(lote.DELTA || '0') < 1 ? '#34d399' : '#f87171' }}>
+                                                                                        <span className="text-[9px] opacity-80">ΔE</span>
+                                                                                        <span className="text-[10px]">{parseFloat(lote.DELTA || '0').toFixed(2)}</span>
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        })()}
+                                                                    </td>
+                                                                    <td className="px-2 py-3 font-mono">{parseFloat(lote.LO || '0').toFixed(1)}</td>
+                                                                    <td className="px-2 py-3 font-mono">{parseFloat(lote.AO || '0').toFixed(1)}</td>
+                                                                    <td className="px-2 py-3 font-mono">{parseFloat(lote.BO || '0').toFixed(1)}</td>
+                                                                    <td className="px-2 py-3 text-center whitespace-nowrap">
+                                                                        <button
+                                                                            onClick={() => {
+                                                                                onClose();
+                                                                                navigate('/quality-control', {
+                                                                                    state: {
+                                                                                        standardFromFormula: {
+                                                                                            l: parseFloat(lote.LO || '0'),
+                                                                                            a: parseFloat(lote.AO || '0'),
+                                                                                            b: parseFloat(lote.BO || '0'),
+                                                                                            name: `${formula.NOMBREFORMULA} - Lote ${lote.LOTE}`
+                                                                                        },
+                                                                                        idFormula: lote.IDFORMULA || formula.IDFORMULA || formula.ID ? String(lote.IDFORMULA || formula.IDFORMULA || formula.ID) : undefined,
+                                                                                        lote: lote.LOTE || formula.LOTE ? String(lote.LOTE || formula.LOTE) : undefined,
+                                                                                        formulaName: formula.NOMBREFORMULA || undefined,
+                                                                                        returnTo: '/formulas',
+                                                                                        sourceFrom: 'formulas',
+                                                                                        returnToDetail: true,
+                                                                                        formulaData: formula,
+                                                                                        initialTab: 'mezcla'
+                                                                                    }
+                                                                                });
+                                                                            }}
+                                                                            className="bg-[#CC5200] hover:bg-[#b84a00] text-white px-3 py-1.5 rounded-lg font-bold text-[10px] tracking-wider transition-colors"
+                                                                        >
+                                                                            QC
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })()}
                                                     </tbody>
                                                 </table>
                                             </div>
@@ -919,6 +1012,43 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                         </div>
                                     ) : isSuper === false ? null : (
                                         <>
+                                            {/* Cantidad en Litros */}
+                                            <div
+                                                className="p-4 rounded-2xl flex items-center justify-between gap-4"
+                                                style={{
+                                                    backgroundColor: 'var(--bg-ingredient-card)',
+                                                    border: '1px solid var(--border-ingredient-card)'
+                                                }}
+                                            >
+                                                <label
+                                                    htmlFor="formula-liters-input"
+                                                    className="text-[10px] font-bold uppercase tracking-widest"
+                                                    style={{ color: 'var(--text-muted)' }}
+                                                >
+                                                    Cantidad (Litros)
+                                                </label>
+                                                <div className="flex items-center gap-2">
+                                                    <input
+                                                        id="formula-liters-input"
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.1"
+                                                        value={liters}
+                                                        onChange={(e) => setLiters(e.target.value)}
+                                                        onFocus={(e) => e.target.select()}
+                                                        className="w-24 px-3 py-1.5 rounded-xl text-right font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-[#CC5200]/50"
+                                                        style={{
+                                                            backgroundColor: 'var(--bg-primary)',
+                                                            color: 'var(--text-primary)',
+                                                            border: '1px solid var(--border-ingredient-card)'
+                                                        }}
+                                                    />
+                                                    <span className="text-xs font-bold uppercase" style={{ color: 'var(--text-muted)' }}>
+                                                        LT
+                                                    </span>
+                                                </div>
+                                            </div>
+
                                             {/* Column headers */}
                                             <div
                                                 className="flex items-center justify-between px-2"
@@ -1030,26 +1160,6 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                                         className="text-[10px] font-bold uppercase tracking-widest"
                                                         style={{ color: 'var(--text-muted)' }}
                                                     >
-                                                        Total Volumen
-                                                    </span>
-                                                    <span
-                                                        className="text-xl font-mono font-black"
-                                                        style={{ color: 'var(--text-primary)' }}
-                                                    >
-                                                        1000.00
-                                                        <span
-                                                            className="text-xs font-bold ml-1"
-                                                            style={{ color: 'var(--text-muted)' }}
-                                                        >
-                                                            ml
-                                                        </span>
-                                                    </span>
-                                                </div>
-                                                <div className="flex items-center justify-between">
-                                                    <span
-                                                        className="text-[10px] font-bold uppercase tracking-widest"
-                                                        style={{ color: 'var(--text-muted)' }}
-                                                    >
                                                         Masa Total
                                                     </span>
                                                     <span
@@ -1072,41 +1182,6 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                             </div>
                                         )}
 
-                                        {/* Metadatos de la Fórmula: Producto, Carta, Sustrato, Viscosidad, Proyecto, Último Lote */}
-                                        <div className="grid grid-cols-2 gap-3">
-                                            {[
-                                                { label: 'Producto', value: formula.PRODUCTO, showAlways: true },
-                                                { label: 'Carta', value: formula.carta?.CARTA || formula.CARTA, showAlways: true },
-                                                { label: 'Sustrato', value: formula.SUSTRATO, showAlways: true },
-                                                { label: 'Último Lote', value: latestLote, showAlways: false },
-                                                { label: 'Viscosidad', value: formula.VISCOSIDAD, showAlways: false },
-                                                { label: 'Proyecto', value: formula.PROYECTO, showAlways: false }
-                                            ]
-                                                .filter(item => item.showAlways || (item.value !== undefined && item.value !== null && String(item.value).trim() !== ''))
-                                                .map(({ label, value }) => (
-                                                    <div
-                                                        key={label}
-                                                        className="p-4 rounded-xl"
-                                                        style={{
-                                                            backgroundColor: 'var(--bg-ingredient-card)',
-                                                            border: '1px solid var(--border-ingredient-card)'
-                                                        }}
-                                                    >
-                                                        <p
-                                                            className="text-[9px] font-bold uppercase tracking-widest mb-1"
-                                                            style={{ color: 'var(--text-muted)' }}
-                                                        >
-                                                            {label}
-                                                        </p>
-                                                        <p
-                                                            className="text-xs font-medium truncate"
-                                                            style={{ color: 'var(--text-secondary)' }}
-                                                        >
-                                                            {value || 'N/A'}
-                                                        </p>
-                                                    </div>
-                                                ))}
-                                        </div>
                                     </div>
                                 </div>
                             )}
@@ -1568,6 +1643,98 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                             </button>
                         </div>
                     </motion.div>
+
+                    {/* Modal selector de Lotes */}
+                    {isLoteModalOpen && lotesPersonales && lotesPersonales.length > 0 && (
+                        <div
+                            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+                            onClick={() => setIsLoteModalOpen(false)}
+                        >
+                            <motion.div
+                                initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                                transition={{ duration: 0.15 }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl"
+                                style={{
+                                    backgroundColor: 'var(--bg-modal, #141414)',
+                                    border: '1px solid var(--border-ingredient-card)'
+                                }}
+                            >
+                                <div
+                                    className="flex items-center justify-between px-5 py-3.5 border-b"
+                                    style={{
+                                        borderColor: '#A34100',
+                                        backgroundColor: '#CC5200'
+                                    }}
+                                >
+                                    <h4
+                                        className="text-xs font-black uppercase tracking-widest text-white"
+                                    >
+                                        LOTES
+                                    </h4>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsLoteModalOpen(false)}
+                                        className="p-1 rounded-lg transition-colors hover:bg-white/15 text-white"
+                                    >
+                                        <X size={16} />
+                                    </button>
+                                </div>
+
+                                <div className="max-h-80 overflow-y-auto divide-y divide-gray-200 bg-white">
+                                    {lotesPersonales.map((item: any, idx: number) => {
+                                        const isSelected = idx === selectedLoteIndex;
+                                        return (
+                                            <button
+                                                key={idx}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedLoteIndex(idx);
+                                                    setIsLoteModalOpen(false);
+                                                }}
+                                                className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:brightness-95 cursor-pointer"
+                                                style={{
+                                                    backgroundColor: isSelected
+                                                        ? '#FED7AA'
+                                                        : idx % 2 === 0
+                                                            ? '#FFF3E6'
+                                                            : '#F3F4F6'
+                                                }}
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <span
+                                                            className="text-xs font-bold truncate"
+                                                            style={{ color: isSelected ? '#CC5200' : '#1F2937' }}
+                                                        >
+                                                            {item.LOTE}
+                                                        </span>
+                                                        <span
+                                                            className="text-[10px] font-bold font-mono"
+                                                            style={{ color: parseFloat(item.DELTA || '0') < 1 ? '#059669' : '#DC2626' }}
+                                                        >
+                                                            ΔE {parseFloat(item.DELTA || '0').toFixed(2)}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 mt-1 text-[10px] font-mono text-gray-600">
+                                                        <span>{formatDate(item.FECHA)}</span>
+                                                        <span>L* {parseFloat(item.LO || '0').toFixed(2)}</span>
+                                                        <span>a* {parseFloat(item.AO || '0').toFixed(2)}</span>
+                                                        <span>b* {parseFloat(item.BO || '0').toFixed(2)}</span>
+                                                    </div>
+                                                </div>
+                                                {isSelected && (
+                                                    <Check size={16} className="flex-shrink-0" style={{ color: '#CC5200' }} />
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </motion.div>
+                        </div>
+                    )}
                 </>
             )}
         </AnimatePresence>

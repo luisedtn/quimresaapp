@@ -360,8 +360,11 @@ app.delete('/api/usuarios/:id', authenticateToken, async (req: Request, res: Res
 
 app.get('/api/clientes', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
+        const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
         const clientes = await prisma.cliente.findMany({
-            orderBy: { NOMBRE: 'asc' }
+            where: q ? { NOMBRE: { contains: q } } : undefined,
+            orderBy: { NOMBRE: 'asc' },
+            take: q ? 20 : undefined,
         });
         res.json(clientes);
     } catch (error) {
@@ -954,50 +957,65 @@ function serverDeltaE2000(L1: number, a1: number, b1: number, L2: number, a2: nu
 // =================================================================
 app.post('/api/color-match', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
-        const { l, a, b, limit = 10 } = req.body;
+        const { l, a, b, limit = 10, formulaName, clientId } = req.body;
         const { idcliente, issuper } = (req as any).user;
 
-        if (l == null || a == null || b == null) {
-            return res.status(400).json({ error: 'Se requieren valores L, a, b' });
+        const targetL = l != null && l !== '' ? parseFloat(l) : NaN;
+        const targetA = a != null && a !== '' ? parseFloat(a) : NaN;
+        const targetB = b != null && b !== '' ? parseFloat(b) : NaN;
+        const hasLab = !isNaN(targetL) && !isNaN(targetA) && !isNaN(targetB);
+
+        const searchName = typeof formulaName === 'string' ? formulaName.trim() : '';
+        const hasFormulaName = searchName.length > 0;
+        const hasClientId = clientId != null && clientId !== '';
+
+        if (!hasLab && !hasFormulaName && !hasClientId) {
+            return res.status(400).json({ error: 'Se requiere al menos un criterio de búsqueda (L/a/b, nombre de fórmula o cliente)' });
         }
 
-        const targetL = parseFloat(l);
-        const targetA = parseFloat(a);
-        const targetB = parseFloat(b);
+        console.log(`[COLOR-MATCH] Buscando - LAB:${hasLab ? `${targetL},${targetA},${targetB}` : 'N/A'} | formulaName:${searchName || 'N/A'} | clientId:${clientId ?? 'N/A'} | límite=${limit} | issuper=${issuper} | idcliente=${idcliente}`);
 
-        if (isNaN(targetL) || isNaN(targetA) || isNaN(targetB)) {
-            return res.status(400).json({ error: 'Valores L, a, b inválidos' });
-        }
-
-        console.log(`[COLOR-MATCH] Buscando color L=${targetL}, a=${targetA}, b=${targetB} con límite=${limit} | issuper=${issuper} | idcliente=${idcliente}`);
-
-        // 1. Fetch minimal data for standard formulas (without heavy relations/columns)
-        const standardMinData = await prisma.formula.findMany({
-            where: {
-                L: { not: null, notIn: [''] },
-                A: { not: null, notIn: [''] },
-                B: { not: null, notIn: [''] },
-            },
-            select: {
-                id: true,
-                L: true,
-                A: true,
-                B: true,
+        // 1. Fetch minimal data for standard formulas (excluded if filtering by a specific client)
+        let standardMinData: { id: number; L: string | null; A: string | null; B: string | null }[] = [];
+        if (!hasClientId) {
+            const standardWhere: any = {};
+            if (hasLab) {
+                standardWhere.L = { not: null, notIn: [''] };
+                standardWhere.A = { not: null, notIn: [''] };
+                standardWhere.B = { not: null, notIn: [''] };
             }
-        });
+            if (hasFormulaName) {
+                standardWhere.NOMBRE = { contains: searchName };
+            }
+            standardMinData = await prisma.formula.findMany({
+                where: standardWhere,
+                select: {
+                    id: true,
+                    L: true,
+                    A: true,
+                    B: true,
+                },
+                ...(hasLab ? {} : { take: limit }),
+            });
+        }
 
         // 2. Fetch minimal data for personal formulas
-        const personalWhere: any = {
-            L: { not: null, notIn: [''] },
-            A: { not: null, notIn: [''] },
-            B: { not: null, notIn: [''] },
-            // FECHA y FECHACREADA son nullable en BD; no filtrar por ellas para no excluir
-            // fórmulas válidas que tengan esos campos en null o vacío.
-        };
+        const personalWhere: any = {};
+        if (hasLab) {
+            personalWhere.L = { not: null, notIn: [''] };
+            personalWhere.A = { not: null, notIn: [''] };
+            personalWhere.B = { not: null, notIn: [''] };
+        }
+        if (hasFormulaName) {
+            personalWhere.NOMBREFORMULA = { contains: searchName };
+        }
         // Si el cliente NO es super, filtrar solo sus fórmulas personales.
-        // Si es super (issuper=true), se devuelven todas las fórmulas personales.
+        // Si es super (issuper=true), filtrar por clientId si se seleccionó uno.
         if (!issuper && idcliente) {
             personalWhere.IDCLIENTE = idcliente;
+        } else if (hasClientId) {
+            const parsedClientId = Number(clientId);
+            personalWhere.IDCLIENTE = isNaN(parsedClientId) ? clientId : parsedClientId;
         }
 
         const personalMinData = await prisma.formPersonales.findMany({
@@ -1007,36 +1025,45 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
                 L: true,
                 A: true,
                 B: true,
-            }
+            },
+            ...(hasLab ? {} : { take: limit }),
         });
 
-        console.log(`[COLOR-MATCH] Candidatos Standard: ${standardMinData.length}, Personal: ${personalMinData.length} (filtro IDCLIENTE: ${idcliente ?? 'ninguno'})`);
+        console.log(`[COLOR-MATCH] Candidatos Standard: ${standardMinData.length}, Personal: ${personalMinData.length} (filtro IDCLIENTE: ${personalWhere.IDCLIENTE ?? 'ninguno'})`);
 
-        // 3. Compute Delta E 2000 and collect IDs
+        // 3. Compute Delta E 2000 (if LAB provided) and collect IDs
         const allCandidates: any[] = [];
 
         for (const f of standardMinData) {
-            const fL = parseFloat(f.L || '0');
-            const fA = parseFloat(f.A || '0');
-            const fB = parseFloat(f.B || '0');
-            if (isNaN(fL) || isNaN(fA) || isNaN(fB)) continue;
-
-            const de = serverDeltaE2000(targetL, targetA, targetB, fL, fA, fB);
-            allCandidates.push({ id: f.id, source: 'standard', deltaE: de });
+            if (hasLab) {
+                const fL = parseFloat(f.L || '0');
+                const fA = parseFloat(f.A || '0');
+                const fB = parseFloat(f.B || '0');
+                if (isNaN(fL) || isNaN(fA) || isNaN(fB)) continue;
+                const de = serverDeltaE2000(targetL, targetA, targetB, fL, fA, fB);
+                allCandidates.push({ id: f.id, source: 'standard', deltaE: de });
+            } else {
+                allCandidates.push({ id: f.id, source: 'standard', deltaE: 0 });
+            }
         }
 
         for (const f of personalMinData) {
-            const fL = parseFloat(f.L || '0');
-            const fA = parseFloat(f.A || '0');
-            const fB = parseFloat(f.B || '0');
-            if (isNaN(fL) || isNaN(fA) || isNaN(fB)) continue;
-
-            const de = serverDeltaE2000(targetL, targetA, targetB, fL, fA, fB);
-            allCandidates.push({ id: f.ID, source: 'personal', deltaE: de });
+            if (hasLab) {
+                const fL = parseFloat(f.L || '0');
+                const fA = parseFloat(f.A || '0');
+                const fB = parseFloat(f.B || '0');
+                if (isNaN(fL) || isNaN(fA) || isNaN(fB)) continue;
+                const de = serverDeltaE2000(targetL, targetA, targetB, fL, fA, fB);
+                allCandidates.push({ id: f.ID, source: 'personal', deltaE: de });
+            } else {
+                allCandidates.push({ id: f.ID, source: 'personal', deltaE: 0 });
+            }
         }
 
-        // 4. Sort and take top N
-        allCandidates.sort((x, y) => x.deltaE - y.deltaE);
+        // 4. Sort (if LAB provided) and take top N
+        if (hasLab) {
+            allCandidates.sort((x, y) => x.deltaE - y.deltaE);
+        }
         const topCandidates = allCandidates.slice(0, Math.min(limit, allCandidates.length));
 
         if (topCandidates.length === 0) {
