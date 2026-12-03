@@ -124,7 +124,7 @@ export default function ColorMatch() {
 
     useEffect(() => {
         const query = clientSearchText.trim();
-        if (query.length < 3 || (selectedClient && selectedClient.NOMBRE === query)) {
+        if (query.length < 3 || (selectedClient && (selectedClient.NOMBRE || '').trim() === query)) {
             setClientSuggestions([]);
             if (query.length < 3) setShowClientDropdown(false);
             return;
@@ -1207,11 +1207,13 @@ export default function ColorMatch() {
                                                             }
                                                         }}
                                                         onKeyDown={(e) => {
-                                                            if (e.key === 'Enter' && showClientDropdown && clientSuggestions.length > 0) {
+                                                            if (e.key === 'Enter' && clientSuggestions.length > 0) {
                                                                 e.preventDefault();
+                                                                e.stopPropagation();
                                                                 const first = clientSuggestions[0];
+                                                                console.log('[CLIENT-SEARCH] Enter presionado, seleccionando:', first);
                                                                 setSelectedClient(first);
-                                                                setClientSearchText(first.NOMBRE);
+                                                                setClientSearchText(first.NOMBRE || '');
                                                                 setShowClientDropdown(false);
                                                             }
                                                         }}
@@ -1250,7 +1252,7 @@ export default function ColorMatch() {
                                                         ) : clientSuggestions.length === 0 ? (
                                                             <div className="px-3 py-2 text-xs text-slate-500">No se encontraron clientes</div>
                                                         ) : (
-                                                            clientSuggestions.map((c) => (
+                                                            clientSuggestions.map((c, idx) => (
                                                                 <button
                                                                     key={c.CODIGO}
                                                                     type="button"
@@ -1260,7 +1262,10 @@ export default function ColorMatch() {
                                                                         setClientSearchText(c.NOMBRE);
                                                                         setShowClientDropdown(false);
                                                                     }}
-                                                                    className="w-full text-left px-3 py-2 text-xs text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border-b last:border-b-0 border-slate-100 dark:border-slate-800"
+                                                                    className={`w-full text-left px-3 py-2 text-xs transition-colors border-b last:border-b-0 border-slate-100 dark:border-slate-800 ${idx === 0
+                                                                        ? 'bg-[#CC5200]/10 dark:bg-[#CC5200]/20 text-[#CC5200] font-semibold'
+                                                                        : 'text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                                                        }`}
                                                                 >
                                                                     {c.NOMBRE}
                                                                 </button>
