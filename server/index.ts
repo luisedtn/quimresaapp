@@ -986,16 +986,13 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
         console.log(`[COLOR-MATCH] Buscando - LAB:${hasLab ? `${targetL},${targetA},${targetB}` : 'N/A'} | formulaName:${searchName || 'N/A'} | clientId:${clientId ?? 'N/A'} | límite=${limit} | issuper=${issuper} | idcliente=${idcliente}`);
 
         // 1. Fetch minimal data for standard formulas (excluded if filtering by a specific client)
-        let standardMinData: { id: number; L: string | null; A: string | null; B: string | null }[] = [];
+        let standardMinData: { id: number; L: string | null; A: string | null; B: string | null; NOMBRE?: string | null }[] = [];
         if (!hasClientId) {
             const standardWhere: any = {};
             if (hasLab) {
                 standardWhere.L = { not: null, notIn: [''] };
                 standardWhere.A = { not: null, notIn: [''] };
                 standardWhere.B = { not: null, notIn: [''] };
-            }
-            if (hasFormulaName) {
-                standardWhere.NOMBRE = { contains: searchName };
             }
             standardMinData = await prisma.formula.findMany({
                 where: standardWhere,
@@ -1004,9 +1001,16 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
                     L: true,
                     A: true,
                     B: true,
+                    ...(hasFormulaName ? { NOMBRE: true } : {}),
                 },
-                ...(hasLab ? {} : { take: limit }),
             });
+            if (hasFormulaName) {
+                const searchLower = searchName.toLowerCase();
+                standardMinData = standardMinData.filter(f => (f.NOMBRE || '').toLowerCase().includes(searchLower));
+                if (!hasLab) standardMinData = standardMinData.slice(0, limit);
+            } else if (!hasLab) {
+                standardMinData = standardMinData.slice(0, limit);
+            }
         }
 
         // 2. Fetch minimal data for personal formulas
@@ -1015,9 +1019,6 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             personalWhere.L = { not: null, notIn: [''] };
             personalWhere.A = { not: null, notIn: [''] };
             personalWhere.B = { not: null, notIn: [''] };
-        }
-        if (hasFormulaName) {
-            personalWhere.NOMBREFORMULA = { contains: searchName };
         }
         // Si el cliente NO es super, filtrar solo sus fórmulas personales.
         // Si es super (issuper=true), filtrar por clientId si se seleccionó uno.
@@ -1028,16 +1029,23 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             personalWhere.IDCLIENTE = isNaN(parsedClientId) ? clientId : parsedClientId;
         }
 
-        const personalMinData = await prisma.formPersonales.findMany({
+        let personalMinData: { ID: number; L: string | null; A: string | null; B: string | null; NOMBREFORMULA?: string | null }[] = await prisma.formPersonales.findMany({
             where: personalWhere,
             select: {
                 ID: true,
                 L: true,
                 A: true,
                 B: true,
+                ...(hasFormulaName ? { NOMBREFORMULA: true } : {}),
             },
-            ...(hasLab ? {} : { take: limit }),
         });
+        if (hasFormulaName) {
+            const searchLower = searchName.toLowerCase();
+            personalMinData = personalMinData.filter(f => (f.NOMBREFORMULA || '').toLowerCase().includes(searchLower));
+            if (!hasLab) personalMinData = personalMinData.slice(0, limit);
+        } else if (!hasLab) {
+            personalMinData = personalMinData.slice(0, limit);
+        }
 
         console.log(`[COLOR-MATCH] Candidatos Standard: ${standardMinData.length}, Personal: ${personalMinData.length} (filtro IDCLIENTE: ${personalWhere.IDCLIENTE ?? 'ninguno'})`);
 
