@@ -1105,7 +1105,7 @@ app.post('/api/color-match', authenticateToken, async (req: Request, res: Respon
             }
         }).filter(r => r.formula !== null);
 
-        console.log(`[COLOR-MATCH] Enviando ${finalResults.length} resultados, mejor ΔE = ${finalResults[0]?.deltaE?.toFixed(2)}`);
+        console.log(`[COLOR-MATCH] Enviando ${finalResults.length} resultados, mejor ΔE = ${finalResults[0]?.deltaE?.toFixed(2)}`, finalResults.map((r: any) => ({ source: r.source, id: r.formula?.id ?? r.formula?.ID, nombre: r.formula?.NOMBREFORMULA ?? r.formula?.NOMBRE, deltaE: r.deltaE })));
         res.json(finalResults);
     } catch (error: any) {
         console.error('[ERROR] /api/color-match:', error.message);
