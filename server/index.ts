@@ -361,30 +361,24 @@ app.delete('/api/usuarios/:id', authenticateToken, async (req: Request, res: Res
 app.get('/api/clientes', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-        console.log(`[API /api/clientes] Buscando en tabla USUARIOS | q="${q}" | filtro: ${q ? 'usuario.NOMBRE contains q (case-insensitive)' : 'sin filtro'}`);
-        const usuarios = await prisma.usuario.findMany({
+        console.log(`[API /api/clientes] Buscando en tabla CLIENTES | q="${q}" | filtro: ${q ? 'cliente.NOMBRE contains q (case-insensitive)' : 'sin filtro'}`);
+        const clientes = await prisma.cliente.findMany({
             select: {
-                id: true,
-                idcliente: true,
+                CODIGO: true,
                 NOMBRE: true,
             },
             orderBy: { NOMBRE: 'asc' },
         });
 
         const qLower = q.toLowerCase();
-        const filtered = q
-            ? usuarios.filter((u: any) => (u.NOMBRE || '').toLowerCase().includes(qLower)).slice(0, 20)
-            : usuarios;
+        const result = q
+            ? clientes.filter((c: any) => (c.NOMBRE || '').toLowerCase().includes(qLower)).slice(0, 20)
+            : clientes;
 
-        const result = filtered.map((u: any) => ({
-            CODIGO: u.idcliente ?? u.id,
-            NOMBRE: u.NOMBRE || '',
-        }));
-
-        console.log(`[API /api/clientes] Registros encontrados en USUARIOS: ${result.length}`);
+        console.log(`[API /api/clientes] Registros encontrados en CLIENTES: ${result.length}`);
         res.json(result);
     } catch (error) {
-        console.error('Error al obtener clientes desde USUARIOS:', error);
+        console.error('Error al obtener clientes:', error);
         res.status(500).json({ error: 'Error al obtener clientes' });
     }
 });
