@@ -130,8 +130,33 @@ export default function ColorMatch() {
     const [saveFormulaClientId, setSaveFormulaClientId] = useState<string>('');
     const [saveFormulaLote, setSaveFormulaLote] = useState('');
     const [saveClientsList, setSaveClientsList] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+    const [saveClientSearchText, setSaveClientSearchText] = useState('');
+    const [saveClientSuggestions, setSaveClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+    const [showSaveClientDropdown, setShowSaveClientDropdown] = useState(false);
     const [isSavingFormula, setIsSavingFormula] = useState(false);
     const [saveModalError, setSaveModalError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!showSaveModal) return;
+        const query = saveClientSearchText.trim();
+        const selectedObj = saveClientsList.find((c) => String(c.CODIGO) === saveFormulaClientId);
+        if (query.length < 3 || (selectedObj && (selectedObj.NOMBRE || '').trim() === query)) {
+            setSaveClientSuggestions([]);
+            if (query.length < 3) setShowSaveClientDropdown(false);
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            const qLower = query.toLowerCase();
+            const filtered = saveClientsList.filter((c) =>
+                (c.NOMBRE || '').toLowerCase().includes(qLower)
+            );
+            setSaveClientSuggestions(filtered);
+            setShowSaveClientDropdown(true);
+        }, 450);
+
+        return () => clearTimeout(timer);
+    }, [saveClientSearchText, saveFormulaClientId, saveClientsList, showSaveModal]);
 
     useEffect(() => {
         const query = clientSearchText.trim();
@@ -981,9 +1006,11 @@ export default function ColorMatch() {
         setSaveFormulaClientId(defaultClientId);
         setSaveFormulaLote('');
         setSaveModalError(null);
+        setShowSaveClientDropdown(false);
         setShowSaveModal(true);
 
-        if (saveClientsList.length === 0) {
+        let clients = saveClientsList;
+        if (clients.length === 0) {
             try {
                 const token = localStorage.getItem('token');
                 if (token) {
@@ -991,14 +1018,17 @@ export default function ColorMatch() {
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
                     if (res.ok) {
-                        const data = await res.json();
-                        setSaveClientsList(data);
+                        clients = await res.json();
+                        setSaveClientsList(clients);
                     }
                 }
             } catch (err) {
                 console.error('Error cargando lista de clientes:', err);
             }
         }
+
+        const matchedClient = clients.find((c) => String(c.CODIGO) === defaultClientId);
+        setSaveClientSearchText(matchedClient ? matchedClient.NOMBRE : '');
     };
 
     const handleSaveTechnicalSession = async () => {
@@ -2037,22 +2067,48 @@ export default function ColorMatch() {
                                     />
                                 </div>
 
-                                <div>
+                                <div className="relative">
                                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
                                         Cliente
                                     </label>
-                                    <select
-                                        value={saveFormulaClientId}
-                                        onChange={(e) => setSaveFormulaClientId(e.target.value)}
+                                    <input
+                                        type="text"
+                                        value={saveClientSearchText}
+                                        onChange={(e) => {
+                                            setSaveClientSearchText(e.target.value);
+                                            setSaveFormulaClientId('');
+                                        }}
+                                        onFocus={() => {
+                                            if (saveClientSuggestions.length > 0) setShowSaveClientDropdown(true);
+                                        }}
+                                        placeholder="Escribe al menos 3 letras para buscar cliente..."
                                         className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-[#0D1117] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-[#CC5200]"
-                                    >
-                                        <option value="">Usuario actual</option>
-                                        {saveClientsList.map((c) => (
-                                            <option key={c.CODIGO} value={String(c.CODIGO)}>
-                                                {c.NOMBRE} ({c.CODIGO})
-                                            </option>
-                                        ))}
-                                    </select>
+                                    />
+                                    {showSaveClientDropdown && (
+                                        <div className="absolute z-20 mt-1 w-full max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-[#0D1117] border border-slate-300 dark:border-slate-700 shadow-xl">
+                                            {saveClientSuggestions.length > 0 ? (
+                                                saveClientSuggestions.map((c) => (
+                                                    <button
+                                                        key={c.CODIGO}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSaveFormulaClientId(String(c.CODIGO));
+                                                            setSaveClientSearchText(c.NOMBRE);
+                                                            setShowSaveClientDropdown(false);
+                                                        }}
+                                                        className="w-full text-left px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-b-0"
+                                                    >
+                                                        <span className="font-medium">{c.NOMBRE}</span>
+                                                        <span className="ml-2 text-xs text-slate-400">({c.CODIGO})</span>
+                                                    </button>
+                                                ))
+                                            ) : (
+                                                <div className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                                                    No se encontraron clientes.
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div>
