@@ -1386,24 +1386,25 @@ app.post('/api/ajustes/guardar', authenticateToken, async (req: Request, res: Re
             return res.status(400).json({ error: 'El nombre de la fórmula es obligatorio.' });
         }
 
-        // Verificar que el nombre no exista ya en formpersonales (case-insensitive)
+        const targetClientId = clientId !== undefined && clientId !== null && clientId !== ''
+            ? Number(clientId)
+            : tokenClientId;
+
+        // Verificar que el nombre no exista ya en formpersonales para ese cliente (case-insensitive)
         const existingFormula = await prisma.formPersonales.findFirst({
             where: {
                 NOMBREFORMULA: {
                     equals: trimmedName,
                     mode: 'insensitive'
-                }
+                },
+                IDCLIENTE: targetClientId
             },
             select: { ID: true }
         });
 
         if (existingFormula) {
-            return res.status(409).json({ error: 'Ya existe una fórmula personal con ese nombre. Por favor elige otro.' });
+            return res.status(409).json({ error: 'Ya existe una fórmula personal con ese nombre para el cliente seleccionado.' });
         }
-
-        const targetClientId = clientId !== undefined && clientId !== null && clientId !== ''
-            ? Number(clientId)
-            : tokenClientId;
 
         const historyJson = JSON.stringify(history || []);
 

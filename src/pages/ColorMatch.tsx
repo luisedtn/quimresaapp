@@ -1043,8 +1043,13 @@ export default function ColorMatch() {
 
         if (selectedMatch.source === 'personal') {
             const originalName = (f.NOMBREFORMULA || f.NOMBRE || '').trim().toLowerCase();
-            if (trimmedName.toLowerCase() === originalName) {
-                setSaveModalError('Para una fórmula personal debes ingresar un nombre diferente al actual.');
+            const originalClientId = f.IDCLIENTE !== undefined && f.IDCLIENTE !== null ? String(f.IDCLIENTE) : '';
+            const currentUserStr = localStorage.getItem('userData');
+            const currentUserObj = currentUserStr ? JSON.parse(currentUserStr) : null;
+            const targetClientId = saveFormulaClientId || (currentUserObj?.idcliente ? String(currentUserObj.idcliente) : '');
+
+            if (trimmedName.toLowerCase() === originalName && targetClientId === originalClientId) {
+                setSaveModalError('Para una fórmula personal debes ingresar un nombre diferente o asignarla a otro cliente.');
                 return;
             }
         }
