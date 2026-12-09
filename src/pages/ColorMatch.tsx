@@ -121,6 +121,17 @@ export default function ColorMatch() {
     const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
     const [showClientDropdown, setShowClientDropdown] = useState(false);
     const [isSearchingClients, setIsSearchingClients] = useState(false);
+    const clientInputRef = useRef<HTMLInputElement>(null);
+    const lInputRef = useRef<HTMLInputElement>(null);
+
+    // Save Formula Modal state
+    const [showSaveModal, setShowSaveModal] = useState(false);
+    const [saveFormulaName, setSaveFormulaName] = useState('');
+    const [saveFormulaClientId, setSaveFormulaClientId] = useState<string>('');
+    const [saveFormulaLote, setSaveFormulaLote] = useState('');
+    const [saveClientsList, setSaveClientsList] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+    const [isSavingFormula, setIsSavingFormula] = useState(false);
+    const [saveModalError, setSaveModalError] = useState<string | null>(null);
 
     useEffect(() => {
         const query = clientSearchText.trim();
@@ -957,14 +968,65 @@ export default function ColorMatch() {
         });
     };
 
+    const handleOpenSaveModal = async () => {
+        if (!selectedMatch) return;
+        const f = selectedMatch.formula;
+        const currentName = f.NOMBREFORMULA || f.NOMBRE || '';
+
+        const userDataStr = localStorage.getItem('userData');
+        const userDataObj = userDataStr ? JSON.parse(userDataStr) : null;
+        const defaultClientId = userDataObj?.idcliente ? String(userDataObj.idcliente) : '';
+
+        setSaveFormulaName(currentName);
+        setSaveFormulaClientId(defaultClientId);
+        setSaveFormulaLote('');
+        setSaveModalError(null);
+        setShowSaveModal(true);
+
+        if (saveClientsList.length === 0) {
+            try {
+                const token = localStorage.getItem('token');
+                if (token) {
+                    const res = await fetch(`${API_BASE_URL}/api/clientes`, {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        setSaveClientsList(data);
+                    }
+                }
+            } catch (err) {
+                console.error('Error cargando lista de clientes:', err);
+            }
+        }
+    };
+
     const handleSaveTechnicalSession = async () => {
         if (!selectedMatch) return;
 
         const f = selectedMatch.formula;
+        const trimmedName = saveFormulaName.trim();
+        if (!trimmedName) {
+            setSaveModalError('El nombre de la fórmula es obligatorio.');
+            return;
+        }
+
+        if (selectedMatch.source === 'personal') {
+            const originalName = (f.NOMBREFORMULA || f.NOMBRE || '').trim().toLowerCase();
+            if (trimmedName.toLowerCase() === originalName) {
+                setSaveModalError('Para una fórmula personal debes ingresar un nombre diferente al actual.');
+                return;
+            }
+        }
+
+        setSaveModalError(null);
+        setIsSavingFormula(true);
+
         const body = {
-            formulaName: f.NOMBREFORMULA || f.NOMBRE || 'Fórmula sin nombre',
+            formulaName: trimmedName,
             formulaCode: f.CODIGO || '',
-            lote: currentLote,
+            lote: saveFormulaLote.trim(),
+            clientId: saveFormulaClientId ? Number(saveFormulaClientId) : undefined,
             history: technicalLog,
             source: selectedMatch.source,
             originalFormulaId: f.id || f.ID,
@@ -1004,14 +1066,17 @@ export default function ColorMatch() {
             });
 
             if (res.ok) {
-                alert('¡Ciclo técnico guardado con éxito!');
+                setShowSaveModal(false);
+                alert('¡Fórmula guardada con éxito!');
             } else {
                 const err = await res.json();
-                alert(`Error al guardar: ${err.error}`);
+                setSaveModalError(err.error || 'Error al guardar la fórmula.');
             }
         } catch (error) {
             console.error('Error saving technical session:', error);
-            alert('Error de conexión al guardar el ciclo técnico.');
+            setSaveModalError('Error de conexión al guardar la fórmula.');
+        } finally {
+            setIsSavingFormula(false);
         }
     };
 
@@ -1123,7 +1188,17 @@ export default function ColorMatch() {
                             <div className="flex items-center gap-4">
                                 <div
                                     className="h-20 w-20 rounded-2xl border-2 border-slate-300 dark:border-slate-700 shadow-2xl transition-colors flex items-center justify-center flex-shrink-0 overflow-hidden"
-                                    style={{ backgroundColor: patronHex || '#111' }}
+                                    style={
+                                        patronHex
+                                            ? { backgroundColor: patronHex }
+                                            : {
+                                                backgroundColor: '#ffffff',
+                                                backgroundImage:
+                                                    'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)',
+                                                backgroundSize: '16px 16px',
+                                                backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                                            }
+                                    }
                                 >
                                     {!patronHex && (
                                         <Target className="h-6 w-6 text-slate-700" />
@@ -1138,7 +1213,7 @@ export default function ColorMatch() {
                                             L: {parseFloat(patronL).toFixed(2)} | a: {parseFloat(patronA).toFixed(2)} | b: {parseFloat(patronB).toFixed(2)}
                                         </p>
                                     )}
-                                    <p className="text-[10px] text-slate-600">{patronHex || '#------'}</p>
+                                    <p className="text-[10px] text-slate-600">{patronHex || ''}</p>
                                 </div>
                             </div>
 
@@ -1185,8 +1260,16 @@ export default function ColorMatch() {
                                                 </label>
                                                 <input
                                                     type="text"
+                                                    enterKeyHint="next"
                                                     value={formulaNameSearch}
                                                     onChange={(e) => setFormulaNameSearch(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter' || e.keyCode === 13) {
+                                                            e.preventDefault();
+                                                            clientInputRef.current?.focus();
+                                                        }
+                                                    }}
+                                                    onFocus={(e) => e.target.select()}
                                                     placeholder="Ej: Rojo Carmín..."
                                                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-white outline-none transition-all focus:border-[#CC5200]/50"
                                                 />
@@ -1198,7 +1281,9 @@ export default function ColorMatch() {
                                                 </label>
                                                 <div className="relative">
                                                     <input
+                                                        ref={clientInputRef}
                                                         type="text"
+                                                        enterKeyHint="done"
                                                         value={clientSearchText}
                                                         onChange={(e) => {
                                                             setClientSearchText(e.target.value);
@@ -1207,17 +1292,19 @@ export default function ColorMatch() {
                                                             }
                                                         }}
                                                         onKeyDown={(e) => {
-                                                            if (e.key === 'Enter' && clientSuggestions.length > 0) {
+                                                            if ((e.key === 'Enter' || e.keyCode === 13) && clientSuggestions.length > 0) {
                                                                 e.preventDefault();
                                                                 e.stopPropagation();
                                                                 const first = clientSuggestions[0];
-                                                                console.log('[CLIENT-SEARCH] Enter presionado, seleccionando:', first);
+                                                                console.log('[CLIENT-SEARCH] Enter/Return presionado, seleccionando:', first);
                                                                 setSelectedClient(first);
                                                                 setClientSearchText(first.NOMBRE || '');
                                                                 setShowClientDropdown(false);
+                                                                lInputRef.current?.focus();
                                                             }
                                                         }}
-                                                        onFocus={() => {
+                                                        onFocus={(e) => {
+                                                            e.target.select();
                                                             if (clientSuggestions.length > 0 && !selectedClient) {
                                                                 setShowClientDropdown(true);
                                                             }
@@ -1261,6 +1348,7 @@ export default function ColorMatch() {
                                                                         setSelectedClient(c);
                                                                         setClientSearchText(c.NOMBRE);
                                                                         setShowClientDropdown(false);
+                                                                        lInputRef.current?.focus();
                                                                     }}
                                                                     className={`w-full text-left px-3 py-2 text-xs transition-colors border-b last:border-b-0 border-slate-100 dark:border-slate-800 ${idx === 0
                                                                         ? 'bg-[#CC5200]/10 dark:bg-[#CC5200]/20 text-[#CC5200] font-semibold'
@@ -1287,6 +1375,7 @@ export default function ColorMatch() {
                                                         {field.label}
                                                     </label>
                                                     <input
+                                                        ref={field.label === 'L*' ? lInputRef : undefined}
                                                         type="number"
                                                         step="0.01"
                                                         value={field.value}
@@ -1319,6 +1408,7 @@ export default function ColorMatch() {
                                                         {field.label}
                                                     </label>
                                                     <input
+                                                        ref={field.label === 'L*' ? lInputRef : undefined}
                                                         type="number"
                                                         min="0"
                                                         max={field.max}
@@ -1546,7 +1636,7 @@ export default function ColorMatch() {
                             <div className="w-full h-16 rounded-2xl overflow-hidden relative flex border border-slate-300 dark:border-slate-700/50 shadow-lg">
                                 <div
                                     className="w-1/2 relative flex items-start justify-center pt-1"
-                                    style={{ backgroundColor: patronHex || '#111' }}
+                                    style={{ backgroundColor: patronHex || 'transparent' }}
                                 >
                                     <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest ${isLightColor(patronHex) ? 'bg-black/40 text-white' : 'bg-white/80 text-black'}`}>Patrón</span>
                                 </div>
@@ -1686,11 +1776,11 @@ export default function ColorMatch() {
                             <div className="grid grid-cols-2 gap-3">
                                 <motion.button
                                     whileTap={{ scale: 0.97 }}
-                                    onClick={handleSaveTechnicalSession}
+                                    onClick={handleOpenSaveModal}
                                     className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest shadow-xl active:shadow-none transition-all hover:bg-slate-300 dark:hover:bg-slate-700 hover:text-slate-900 dark:text-white"
                                 >
                                     <Check className="h-4 w-4 text-[#a38105]" />
-                                    Guardar Registro
+                                    Guardar Fórmula
                                 </motion.button>
 
                                 <motion.button
@@ -1897,6 +1987,110 @@ export default function ColorMatch() {
                                     className="w-full py-4 rounded-3xl bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs uppercase tracking-widest border border-slate-300 dark:border-slate-700 active:scale-95 transition-all"
                                 >
                                     Cerrar Ventana
+                                </button>
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Modal Guardar Fórmula como Personal */}
+            <AnimatePresence>
+                {showSaveModal && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0A0F14]/85 backdrop-blur-sm p-4"
+                    >
+                        <motion.div
+                            initial={{ scale: 0.95, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.95, opacity: 0 }}
+                            className="w-full max-w-md rounded-3xl bg-white dark:bg-[#161D24] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+                        >
+                            <div className="p-6 border-b border-slate-200 dark:border-slate-800">
+                                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                                    Guardar Nueva Fórmula Personal
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                    {selectedMatch?.source === 'personal'
+                                        ? 'Ingresa un nombre diferente al actual para guardar una nueva copia personal.'
+                                        : 'La fórmula estándar se guardará como una nueva fórmula personal.'}
+                                </p>
+                            </div>
+
+                            <div className="p-6 space-y-4">
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                                        Nuevo Nombre de la Fórmula
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={saveFormulaName}
+                                        onChange={(e) => {
+                                            setSaveFormulaName(e.target.value);
+                                            if (saveModalError) setSaveModalError(null);
+                                        }}
+                                        placeholder="Ej: Rojo Automotriz V2"
+                                        className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-[#0D1117] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-[#CC5200]"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                                        Cliente
+                                    </label>
+                                    <select
+                                        value={saveFormulaClientId}
+                                        onChange={(e) => setSaveFormulaClientId(e.target.value)}
+                                        className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-[#0D1117] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-[#CC5200]"
+                                    >
+                                        <option value="">Usuario actual</option>
+                                        {saveClientsList.map((c) => (
+                                            <option key={c.CODIGO} value={String(c.CODIGO)}>
+                                                {c.NOMBRE} ({c.CODIGO})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                                        Lote (Opcional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={saveFormulaLote}
+                                        onChange={(e) => setSaveFormulaLote(e.target.value)}
+                                        placeholder="Dejar vacío si no aplica"
+                                        className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-[#0D1117] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-[#CC5200]"
+                                    />
+                                </div>
+
+                                {saveModalError && (
+                                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-medium">
+                                        {saveModalError}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="p-6 pt-0 grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    disabled={isSavingFormula}
+                                    onClick={() => setShowSaveModal(false)}
+                                    className="py-3.5 rounded-2xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest hover:bg-slate-300 dark:hover:bg-slate-700 transition-all disabled:opacity-50"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isSavingFormula}
+                                    onClick={handleSaveTechnicalSession}
+                                    className="py-3.5 rounded-2xl bg-[#CC5200] text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-[#CC5200]/30 hover:bg-[#CC5200]/90 transition-all disabled:opacity-50"
+                                >
+                                    {isSavingFormula ? 'Guardando...' : 'Guardar'}
                                 </button>
                             </div>
                         </motion.div>

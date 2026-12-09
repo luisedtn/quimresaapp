@@ -1367,11 +1367,12 @@ app.get('/api/ajustes/todo-historial', authenticateToken, async (req: Request, r
 
 app.post('/api/ajustes/guardar', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
-        const { idcliente } = (req as any).user;
+        const { idcliente: tokenClientId } = (req as any).user;
         const {
             formulaName,
             formulaCode,
             lote,
+            clientId,
             history,
             source,
             originalFormulaId,
@@ -1380,18 +1381,38 @@ app.post('/api/ajustes/guardar', authenticateToken, async (req: Request, res: Re
             componentQuantities
         } = req.body;
 
-        if (!formulaName || !lote) {
-            return res.status(400).json({ error: 'Faltan datos obligatorios (Nombre, Lote)' });
+        const trimmedName = typeof formulaName === 'string' ? formulaName.trim() : '';
+        if (!trimmedName) {
+            return res.status(400).json({ error: 'El nombre de la fórmula es obligatorio.' });
         }
 
-        const historyJson = JSON.stringify(history);
+        // Verificar que el nombre no exista ya en formpersonales (case-insensitive)
+        const existingFormula = await prisma.formPersonales.findFirst({
+            where: {
+                NOMBREFORMULA: {
+                    equals: trimmedName,
+                    mode: 'insensitive'
+                }
+            },
+            select: { ID: true }
+        });
+
+        if (existingFormula) {
+            return res.status(409).json({ error: 'Ya existe una fórmula personal con ese nombre. Por favor elige otro.' });
+        }
+
+        const targetClientId = clientId !== undefined && clientId !== null && clientId !== ''
+            ? Number(clientId)
+            : tokenClientId;
+
+        const historyJson = JSON.stringify(history || []);
 
         const savedAdjustment = await prisma.formPersonales.create({
             data: {
-                IDCLIENTE: idcliente,
-                NOMBREFORMULA: formulaName,
-                CODIGO: formulaCode,
-                LOTE: lote,
+                IDCLIENTE: targetClientId,
+                NOMBREFORMULA: trimmedName,
+                CODIGO: formulaCode || '',
+                LOTE: typeof lote === 'string' ? lote.trim() : '',
                 HISTORIALDOSIS: historyJson,
                 DELTA: currentDeltaE?.toString(),
                 L: currentLab?.l?.toString(),
@@ -1401,7 +1422,7 @@ app.post('/api/ajustes/guardar', authenticateToken, async (req: Request, res: Re
             }
         });
 
-        res.json({ message: 'Ajuste técnico guardado con éxito', id: savedAdjustment.ID });
+        res.json({ message: 'Fórmula guardada con éxito', id: savedAdjustment.ID });
     } catch (error: any) {
         console.error('[ERROR] /api/ajustes/guardar:', error.message);
         res.status(500).json({ error: 'Error al guardar el ajuste técnico', details: error.message });
