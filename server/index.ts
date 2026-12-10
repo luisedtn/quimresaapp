@@ -1408,17 +1408,77 @@ app.post('/api/ajustes/guardar', authenticateToken, async (req: Request, res: Re
 
         const historyJson = JSON.stringify(history || []);
 
+        const toNum = (val: any): number | undefined =>
+            val !== null && val !== undefined && val !== '' ? Number(val) : undefined;
+
+        const copiedFields: Record<string, any> = {};
+
+        if (originalFormulaId) {
+            const origId = Number(originalFormulaId);
+            if (!isNaN(origId)) {
+                if (source === 'personal') {
+                    const src: any = await prisma.formPersonales.findUnique({ where: { ID: origId } });
+                    if (src) {
+                        const directFields = [
+                            'IDPRODUCTO', 'IDCARTA', 'OBSERVACIONES', 'ENVASE', 'UNIDAD',
+                            'CBASE', 'QBASE', 'DESCCONVER', 'R', 'G', 'RB', 'CANTIDAD',
+                            'CGRUPO', 'VARIANTE', 'PRECIOUNITARIO', 'DENSIDADMEZCLA',
+                            'DESCUENTO1', 'DESCUENTO2', 'DESCUENTO3', 'DESCUENTO4', 'DESCUENTO5',
+                            'DESCUENTO6', 'DESCUENTO7', 'DESCUENTO8', 'DESCUENTO9', 'DESCUENTO10'
+                        ];
+                        for (const f of directFields) {
+                            if (src[f] !== undefined && src[f] !== null) copiedFields[f] = src[f];
+                        }
+                        for (let i = 1; i <= 13; i++) {
+                            if (src[`C${i}`] != null) copiedFields[`C${i}`] = src[`C${i}`];
+                            if (src[`Q${i}`] != null) copiedFields[`Q${i}`] = src[`Q${i}`];
+                        }
+                        for (let i = 1; i <= 6; i++) {
+                            if (src[`A${i}`] != null) copiedFields[`A${i}`] = src[`A${i}`];
+                            if (src[`AQ${i}`] != null) copiedFields[`AQ${i}`] = src[`AQ${i}`];
+                        }
+                        for (let i = 1; i <= 5; i++) {
+                            if (src[`B${i}`] != null) copiedFields[`B${i}`] = src[`B${i}`];
+                            if (src[`BQ${i}`] != null) copiedFields[`BQ${i}`] = src[`BQ${i}`];
+                        }
+                    }
+                } else {
+                    const src: any = await prisma.formula.findUnique({ where: { id: origId } });
+                    if (src) {
+                        if (src.CANTIDAD != null) copiedFields.CANTIDAD = toNum(src.CANTIDAD);
+                        if (src.BASE != null) copiedFields.CBASE = src.BASE;
+                        if (src.MENSAJE != null) copiedFields.OBSERVACIONES = src.MENSAJE;
+                        if (src.RB != null) copiedFields.RB = src.RB;
+
+                        for (let i = 1; i <= 13; i++) {
+                            if (src[`C${i}`] != null) copiedFields[`C${i}`] = src[`C${i}`];
+                            if (src[`Q${i}`] != null) copiedFields[`Q${i}`] = toNum(src[`Q${i}`]);
+                        }
+                        for (let i = 1; i <= 6; i++) {
+                            if (src[`A${i}`] != null) copiedFields[`A${i}`] = src[`A${i}`];
+                            if (src[`AQ${i}`] != null) copiedFields[`AQ${i}`] = toNum(src[`AQ${i}`]);
+                        }
+                        for (let i = 1; i <= 2; i++) {
+                            if (src[`B${i}`] != null) copiedFields[`B${i}`] = src[`B${i}`];
+                            if (src[`BQ${i}`] != null) copiedFields[`BQ${i}`] = toNum(src[`BQ${i}`]);
+                        }
+                    }
+                }
+            }
+        }
+
         const savedAdjustment = await prisma.formPersonales.create({
             data: {
+                ...copiedFields,
                 IDCLIENTE: targetClientId,
                 NOMBREFORMULA: trimmedName,
                 CODIGO: formulaCode || '',
                 LOTE: typeof lote === 'string' ? lote.trim() : '',
                 HISTORIALDOSIS: historyJson,
-                DELTA: currentDeltaE?.toString(),
-                L: currentLab?.l?.toString(),
-                A: currentLab?.a?.toString(),
-                B: currentLab?.b?.toString(),
+                DELTA: currentDeltaE?.toString() ?? copiedFields.DELTA,
+                L: currentLab?.l?.toString() ?? copiedFields.L,
+                A: currentLab?.a?.toString() ?? copiedFields.A,
+                B: currentLab?.b?.toString() ?? copiedFields.B,
                 FECHACREADA: new Date().toISOString(),
             }
         });
