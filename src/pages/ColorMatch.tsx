@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Search, Scan, Keyboard, Layers, ChevronRight, Target, Sliders, Beaker, Check, Sparkles } from 'lucide-react';
+import { ArrowLeft, Search, Scan, Keyboard, Layers, ChevronRight, Target, Sliders, Beaker, Check, Sparkles, Droplets, Activity, ClipboardList, MessageSquare, FileText, AlertTriangle } from 'lucide-react';
 import { useNixDevice } from '../hooks/useNixDevice';
 import { deltaE2000 } from '../services/NixBluetoothService';
 import { API_BASE_URL } from '../config';
+import { PdfTabContent } from '../components/DetalleFormula';
 
 // ----------------------------------------------------------------
 // L*a*b* → sRGB hex helper (identical to QualityControl)
@@ -242,6 +243,85 @@ export default function ColorMatch() {
             return parsed?.issuper === true;
         } catch { return false; }
     })();
+
+    // Formula detail tabs & PDF state
+    const [formulaTab, setFormulaTab] = useState<'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad'>('mezcla');
+    const [basePdfData, setBasePdfData] = useState<{ FICHATECNICA: boolean; FICHASEGURIDAD: boolean; ID: number | null }>({
+        FICHATECNICA: false,
+        FICHASEGURIDAD: false,
+        ID: null,
+    });
+    const [pdfBlobUrls, setPdfBlobUrls] = useState<Record<string, string | null>>({});
+    const [pdfLoading, setPdfLoading] = useState<Record<string, boolean>>({});
+    const [pdfNumPages, setPdfNumPages] = useState<Record<string, number>>({});
+    const [pdfContainerWidth, setPdfContainerWidth] = useState<number>(380);
+    const pdfContainerRef = useRef<HTMLDivElement | null>(null);
+
+    // Reset tab and fetch base PDF metadata when selectedMatch changes
+    useEffect(() => {
+        setFormulaTab('mezcla');
+        setBasePdfData({ FICHATECNICA: false, FICHASEGURIDAD: false, ID: null });
+        setPdfBlobUrls({});
+        setPdfLoading({});
+        setPdfNumPages({});
+
+        const f = selectedMatch?.formula;
+        if (!f) return;
+        const baseCode = f.RESERVA || f.CBASE || f.IDPRODUCTO?.toString();
+        if (!baseCode) return;
+
+        const token = localStorage.getItem('token');
+        const userDataStr = localStorage.getItem('userData');
+        const userData = userDataStr ? JSON.parse(userDataStr) : null;
+        const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+        if (userData?.idcliente) headers['x-client-id'] = userData.idcliente.toString();
+
+        fetch(`${API_BASE_URL}/api/bases?exactCode=${encodeURIComponent(baseCode)}&limit=1`, { headers })
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                const record = data?.records?.[0];
+                if (record) {
+                    setBasePdfData({
+                        FICHATECNICA: record.FICHATECNICA === true || !!record.FICHATECNICA,
+                        FICHASEGURIDAD: record.FICHASEGURIDAD === true || !!record.FICHASEGURIDAD,
+                        ID: record.ID,
+                    });
+                }
+            })
+            .catch(() => {
+                setBasePdfData({ FICHATECNICA: false, FICHASEGURIDAD: false, ID: null });
+            });
+    }, [selectedMatch]);
+
+    // Fetch PDF blob when activating fichatecnica or fichaseguridad tab
+    useEffect(() => {
+        if (!selectedMatch) return;
+        const field = formulaTab === 'fichatecnica' ? 'FICHATECNICA'
+            : formulaTab === 'fichaseguridad' ? 'FICHASEGURIDAD'
+                : null;
+        if (!field || !basePdfData.ID) return;
+        const hasPdf = field === 'FICHATECNICA' ? basePdfData.FICHATECNICA : basePdfData.FICHASEGURIDAD;
+        if (!hasPdf || pdfBlobUrls[field] !== undefined || pdfLoading[field]) return;
+
+        setPdfLoading(prev => ({ ...prev, [field]: true }));
+        const token = localStorage.getItem('token');
+        fetch(`${API_BASE_URL}/api/bases/${basePdfData.ID}/pdf/${field}`, {
+            headers: { Authorization: `Bearer ${token}` },
+        })
+            .then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.blob();
+            })
+            .then(blob => {
+                setPdfBlobUrls(prev => ({ ...prev, [field]: URL.createObjectURL(blob) }));
+            })
+            .catch(() => {
+                setPdfBlobUrls(prev => ({ ...prev, [field]: null }));
+            })
+            .finally(() => {
+                setPdfLoading(prev => ({ ...prev, [field]: false }));
+            });
+    }, [selectedMatch, formulaTab, basePdfData.ID, basePdfData.FICHATECNICA, basePdfData.FICHASEGURIDAD]);
 
     const logTechnicalStep = useCallback(async (tipoPaso: string, datos: any, description?: string, explicitLote?: string) => {
         const loteToUse = explicitLote || currentLote;
@@ -1784,7 +1864,7 @@ export default function ColorMatch() {
                                 </div>
                             </div>
 
-                            {/* Component Colors */}
+                            {/* Component Colors & Formula Tabs */}
                             <div className="bg-slate-100 dark:bg-slate-900/60 rounded-2xl border border-slate-300 dark:border-slate-800/80 p-4 space-y-3">
                                 <div className="flex items-center justify-between">
                                     <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
@@ -1795,54 +1875,231 @@ export default function ColorMatch() {
                                         <span className="mr-1">←</span> Volver a resultados
                                     </button>
                                 </div>
-                                {loadingComponents ? (
-                                    <div className="flex items-center gap-3 py-4 justify-center">
-                                        <div className="h-4 w-4 rounded-full border-2 border-[#CC5200] border-t-transparent animate-spin" />
-                                        <span className="text-[10px] text-slate-500 uppercase tracking-widest">Cargando componentes...</span>
+
+                                {/* Tabs Navigation */}
+                                <div className="flex overflow-x-auto no-scrollbar border-b border-slate-300 dark:border-slate-800 -mx-1 px-1 gap-1">
+                                    {[
+                                        { id: 'mezcla', label: 'Muestra', icon: Droplets },
+                                        { id: 'lab', label: 'Colorimetría', icon: Activity },
+                                        ...(isSuper ? [
+                                            { id: 'procesos', label: 'Procesos', icon: ClipboardList },
+                                            { id: 'obs', label: 'Notas', icon: MessageSquare },
+                                        ] : []),
+                                        { id: 'fichatecnica', label: 'F. Técnica', icon: FileText },
+                                        { id: 'fichaseguridad', label: 'F. Seguridad', icon: AlertTriangle },
+                                    ].map(tab => {
+                                        const Icon = tab.icon;
+                                        const isActive = formulaTab === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                onClick={() => setFormulaTab(tab.id as any)}
+                                                className={`flex items-center gap-1.5 px-3 py-2 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap border-b-2 transition-colors ${
+                                                    isActive
+                                                        ? 'border-[#CC5200] text-[#CC5200]'
+                                                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                                                }`}
+                                            >
+                                                <Icon className="h-3.5 w-3.5" />
+                                                {tab.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Tab: Muestra */}
+                                {formulaTab === 'mezcla' && (
+                                    loadingComponents ? (
+                                        <div className="flex items-center gap-3 py-4 justify-center">
+                                            <div className="h-4 w-4 rounded-full border-2 border-[#CC5200] border-t-transparent animate-spin" />
+                                            <span className="text-[10px] text-slate-500 uppercase tracking-widest">Cargando componentes...</span>
+                                        </div>
+                                    ) : !isSuper ? (
+                                        <div className="p-6 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl flex flex-col items-center justify-center gap-1">
+                                            <Beaker className="h-6 w-6 opacity-20 mb-1 text-slate-400" />
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fórmula Confidencial</p>
+                                            <p className="text-[9px] text-slate-500 max-w-xs mx-auto">Su cuenta no tiene privilegios para visualizar los componentes o pigmentos detallados de esta fórmula.</p>
+                                        </div>
+                                    ) : componentColors.length > 0 ? (
+                                        <div className="space-y-2">
+                                            {componentColors.map((cc, idx) => (
+                                                <div key={idx} className="flex items-center gap-3 bg-slate-100 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-300 dark:border-slate-800/40">
+                                                    <div
+                                                        className="h-8 w-8 rounded-lg flex-shrink-0 shadow-inner border border-white/10"
+                                                        style={{
+                                                            backgroundColor: cc.baseType === 'white' ? '#ffffff' : cc.baseType === 'transparent' ? '#ffffff' : (cc.rgb || '#555'),
+                                                            backgroundImage: cc.baseType === 'transparent'
+                                                                ? 'linear-gradient(45deg, #aaa 25%, transparent 25%), linear-gradient(-45deg, #aaa 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #aaa 75%), linear-gradient(-45deg, transparent 75%, #aaa 75%)'
+                                                                : undefined,
+                                                            backgroundSize: cc.baseType === 'transparent' ? '8px 8px' : undefined,
+                                                            backgroundPosition: cc.baseType === 'transparent' ? '0 0, 0 4px, 4px -4px, -4px 0px' : undefined,
+                                                        }}
+                                                    />
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="text-[15px] font-bold text-slate-900 dark:text-white truncate">{cc.code}</p>
+                                                        <p className="text-[8px] font-bold uppercase text-slate-500">
+                                                            {cc.isBase
+                                                                ? cc.baseType === 'white' ? 'Base Blanca'
+                                                                    : cc.baseType === 'transparent' ? 'Base Transparente'
+                                                                        : 'Base'
+                                                                : 'Colorante'
+                                                            }
+                                                        </p>
+                                                    </div>
+                                                    <div className="text-[18px] font-bold text-[#8a6c03] dark:text-[#b8941c] text-right">
+                                                        {cc.calculatedQuantity !== undefined
+                                                            ? cc.calculatedQuantity.toFixed(2)
+                                                            : (((cc.ml || 0) * (normalizeDecimal(prepareAmount) || 0)).toFixed(2))
+                                                        }g
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <p className="text-[10px] text-slate-600 italic text-center py-2">Sin información de color para los componentes.</p>
+                                    )
+                                )}
+
+                                {/* Tab: Colorimetría */}
+                                {formulaTab === 'lab' && (
+                                    <div className="space-y-3 pt-1">
+                                        <div className="flex items-center justify-between px-1">
+                                            <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                                                Comparativa CIELAB
+                                            </h4>
+                                            <span className="text-[10px] font-bold text-[#d4af37]">
+                                                ΔE: {selectedMatch.deltaE.toFixed(2)}
+                                            </span>
+                                        </div>
+                                        <div className="rounded-xl overflow-hidden border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950/60">
+                                            <div className="grid grid-cols-4 bg-slate-200/70 dark:bg-slate-900 border-b border-slate-300 dark:border-slate-800">
+                                                {[
+                                                    { label: '', cls: 'text-slate-500' },
+                                                    { label: 'L*', cls: 'text-slate-900 dark:text-white' },
+                                                    { label: 'a*', cls: 'text-emerald-500' },
+                                                    { label: 'b*', cls: 'text-amber-500' },
+                                                ].map((h, i) => (
+                                                    <div key={i} className={`p-2.5 text-center text-[10px] font-bold uppercase tracking-widest ${i < 3 ? 'border-r border-slate-300 dark:border-slate-800' : ''} ${h.cls}`}>
+                                                        {h.label}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            {[
+                                                { label: 'Patrón', labelCls: 'text-[#CC5200]', l: patronL, a: patronA, b: patronB },
+                                                { label: 'Fórmula', labelCls: 'text-amber-600 dark:text-[#d4af37]', l: selectedMatch.formula?.L, a: selectedMatch.formula?.A, b: selectedMatch.formula?.B },
+                                            ].map((row, idx) => (
+                                                <div key={row.label} className={`grid grid-cols-4 ${idx === 0 ? 'border-b border-slate-300 dark:border-slate-800' : ''}`}>
+                                                    <div className="p-3 text-center border-r border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40">
+                                                        <span className={`text-[10px] font-bold uppercase tracking-widest ${row.labelCls}`}>{row.label}</span>
+                                                    </div>
+                                                    <div className="p-3 text-center border-r border-slate-300 dark:border-slate-800 font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                                        {normalizeDecimal(row.l).toFixed(2)}
+                                                    </div>
+                                                    <div className="p-3 text-center border-r border-slate-300 dark:border-slate-800 font-mono text-xs font-bold text-emerald-500 bg-slate-50/50 dark:bg-slate-900/20">
+                                                        {normalizeDecimal(row.a).toFixed(2)}
+                                                    </div>
+                                                    <div className="p-3 text-center font-mono text-xs font-bold text-amber-500">
+                                                        {normalizeDecimal(row.b).toFixed(2)}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
-                                ) : !isSuper ? (
-                                    <div className="p-6 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl flex flex-col items-center justify-center gap-1">
-                                        <Beaker className="h-6 w-6 opacity-20 mb-1 text-slate-400" />
-                                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fórmula Confidencial</p>
-                                        <p className="text-[9px] text-slate-500 max-w-xs mx-auto">Su cuenta no tiene privilegios para visualizar los componentes o pigmentos detallados de esta fórmula.</p>
-                                    </div>
-                                ) : componentColors.length > 0 ? (
-                                    <div className="space-y-2">
-                                        {componentColors.map((cc, idx) => (
-                                            <div key={idx} className="flex items-center gap-3 bg-slate-100 dark:bg-slate-950/60 p-3 rounded-xl border border-slate-300 dark:border-slate-800/40">
-                                                <div
-                                                    className="h-8 w-8 rounded-lg flex-shrink-0 shadow-inner border border-white/10"
-                                                    style={{
-                                                        backgroundColor: cc.baseType === 'white' ? '#ffffff' : cc.baseType === 'transparent' ? '#ffffff' : (cc.rgb || '#555'),
-                                                        backgroundImage: cc.baseType === 'transparent'
-                                                            ? 'linear-gradient(45deg, #aaa 25%, transparent 25%), linear-gradient(-45deg, #aaa 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #aaa 75%), linear-gradient(-45deg, transparent 75%, #aaa 75%)'
-                                                            : undefined,
-                                                        backgroundSize: cc.baseType === 'transparent' ? '8px 8px' : undefined,
-                                                        backgroundPosition: cc.baseType === 'transparent' ? '0 0, 0 4px, 4px -4px, -4px 0px' : undefined,
-                                                    }}
-                                                />
-                                                <div className="min-w-0 flex-1">
-                                                    <p className="text-[15px] font-bold text-slate-900 dark:text-white truncate">{cc.code}</p>
-                                                    <p className="text-[8px] font-bold uppercase text-slate-500">
-                                                        {cc.isBase
-                                                            ? cc.baseType === 'white' ? 'Base Blanca'
-                                                                : cc.baseType === 'transparent' ? 'Base Transparente'
-                                                                    : 'Base'
-                                                            : 'Colorante'
-                                                        }
+                                )}
+
+                                {/* Tab: Procesos (solo isSuper) */}
+                                {formulaTab === 'procesos' && isSuper && (() => {
+                                    const f = selectedMatch.formula || {};
+                                    const processes = [
+                                        { id: 1, text: f.PROCESOS },
+                                        { id: 2, text: f.PROCESOS2 },
+                                        { id: 3, text: f.PROCESOS3 },
+                                        { id: 4, text: f.PROCESOS4 },
+                                    ].filter(p => p.text);
+
+                                    return processes.length > 0 ? (
+                                        <div className="space-y-3 pt-1">
+                                            {processes.map((proc, idx) => (
+                                                <div key={idx} className="p-3.5 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-300 dark:border-slate-800/80">
+                                                    <div className="flex items-center gap-2 mb-1.5">
+                                                        <span className="h-5 w-5 rounded-lg text-[9px] font-black flex items-center justify-center bg-[#CC5200]/15 text-[#CC5200]">
+                                                            {proc.id}
+                                                        </span>
+                                                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                                                            Paso del Proceso
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-xs leading-relaxed font-medium text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                                                        {proc.text}
                                                     </p>
                                                 </div>
-                                                <div className="text-[18px] font-bold text-[#8a6c03] dark:text-[#b8941c] text-right">
-                                                    {cc.calculatedQuantity !== undefined
-                                                        ? cc.calculatedQuantity.toFixed(2)
-                                                        : (((cc.ml || 0) * (normalizeDecimal(prepareAmount) || 0)).toFixed(2))
-                                                    }g
-                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="py-10 text-center">
+                                            <ClipboardList className="h-8 w-8 mx-auto mb-2 opacity-20 text-slate-400" />
+                                            <p className="text-xs font-medium italic text-slate-500">No hay procesos registrados.</p>
+                                        </div>
+                                    );
+                                })()}
+
+                                {/* Tab: Notas (solo isSuper) */}
+                                {formulaTab === 'obs' && isSuper && (
+                                    selectedMatch.formula?.OBSERVACIONES ? (
+                                        <div className="p-4 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-300 dark:border-slate-800/80">
+                                            <div className="flex items-center gap-2 mb-2">
+                                                <MessageSquare className="h-3.5 w-3.5 text-[#CC5200]" />
+                                                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Observaciones</span>
                                             </div>
-                                        ))}
+                                            <p className="text-xs leading-relaxed whitespace-pre-line font-medium italic text-slate-700 dark:text-slate-300">
+                                                "{selectedMatch.formula.OBSERVACIONES}"
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <div className="py-10 text-center">
+                                            <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-20 text-slate-400" />
+                                            <p className="text-xs font-medium italic text-slate-500">No hay observaciones.</p>
+                                        </div>
+                                    )
+                                )}
+
+                                {/* Tab: Ficha Técnica */}
+                                {formulaTab === 'fichatecnica' && (
+                                    <div ref={pdfContainerRef} className="flex flex-col items-center p-2 max-h-[500px] overflow-y-auto">
+                                        <PdfTabContent
+                                            field="FICHATECNICA"
+                                            hasPdf={basePdfData.FICHATECNICA}
+                                            label="Ficha Técnica"
+                                            pdfBlobUrls={pdfBlobUrls}
+                                            pdfLoading={pdfLoading}
+                                            pdfNumPages={pdfNumPages}
+                                            pdfContainerWidth={pdfContainerWidth}
+                                            containerRef={pdfContainerRef}
+                                            onContainerResize={setPdfContainerWidth}
+                                            onPageCount={(f, c) => setPdfNumPages(p => ({ ...p, [f]: c }))}
+                                            onLoadError={(f) => setPdfBlobUrls(p => ({ ...p, [f]: null }))}
+                                        />
                                     </div>
-                                ) : (
-                                    <p className="text-[10px] text-slate-600 italic text-center py-2">Sin información de color para los componentes.</p>
+                                )}
+
+                                {/* Tab: Ficha Seguridad */}
+                                {formulaTab === 'fichaseguridad' && (
+                                    <div ref={pdfContainerRef} className="flex flex-col items-center p-2 max-h-[500px] overflow-y-auto">
+                                        <PdfTabContent
+                                            field="FICHASEGURIDAD"
+                                            hasPdf={basePdfData.FICHASEGURIDAD}
+                                            label="Ficha de Seguridad"
+                                            pdfBlobUrls={pdfBlobUrls}
+                                            pdfLoading={pdfLoading}
+                                            pdfNumPages={pdfNumPages}
+                                            pdfContainerWidth={pdfContainerWidth}
+                                            containerRef={pdfContainerRef}
+                                            onContainerResize={setPdfContainerWidth}
+                                            onPageCount={(f, c) => setPdfNumPages(p => ({ ...p, [f]: c }))}
+                                            onLoadError={(f) => setPdfBlobUrls(p => ({ ...p, [f]: null }))}
+                                        />
+                                    </div>
                                 )}
                             </div>
 
@@ -1851,9 +2108,9 @@ export default function ColorMatch() {
                                     <motion.button
                                         whileTap={{ scale: 0.97 }}
                                         onClick={handleOpenSaveModal}
-                                        className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest shadow-xl active:shadow-none transition-all hover:bg-slate-300 dark:hover:bg-slate-700 hover:text-slate-900 dark:text-white"
+                                        className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-[#CC5200] text-white font-bold text-xs uppercase tracking-widest shadow-xl shadow-[#CC5200]/30 active:shadow-none transition-all hover:bg-[#CC5200]/80"
                                     >
-                                        <Check className="h-4 w-4 text-[#a38105]" />
+                                        <Check className="h-4 w-4" />
                                         Guardar Fórmula
                                     </motion.button>
                                 </div>

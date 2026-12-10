@@ -54,7 +54,7 @@ interface PdfTabContentProps {
     onLoadError: (field: string) => void;
 }
 
-function PdfTabContent({
+export function PdfTabContent({
     field, hasPdf, label,
     pdfBlobUrls, pdfLoading, pdfNumPages,
     pdfContainerWidth, containerRef,
@@ -666,8 +666,10 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
     const tabs = [
         { id: 'mezcla', label: 'Muestra', icon: Droplets },
         { id: 'lab', label: 'Colorimetría', icon: Activity },
-        { id: 'procesos', label: 'Procesos', icon: ClipboardList },
-        ...(isSuper ? [{ id: 'obs', label: 'Notas', icon: MessageSquare }] : []),
+        ...(isSuper ? [
+            { id: 'procesos', label: 'Procesos', icon: ClipboardList },
+            { id: 'obs', label: 'Notas', icon: MessageSquare },
+        ] : []),
         { id: 'fichatecnica', label: 'F. Técnica', icon: FileText },
         { id: 'fichaseguridad', label: 'F. Seguridad', icon: AlertTriangle },
     ];
