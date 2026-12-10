@@ -135,6 +135,8 @@ export default function ColorMatch() {
     const [showSaveClientDropdown, setShowSaveClientDropdown] = useState(false);
     const [isSavingFormula, setIsSavingFormula] = useState(false);
     const [saveModalError, setSaveModalError] = useState<string | null>(null);
+    const [showSaveSuccessModal, setShowSaveSuccessModal] = useState(false);
+    const [hasSavedNewFormula, setHasSavedNewFormula] = useState(false);
 
     useEffect(() => {
         if (!showSaveModal) return;
@@ -1133,7 +1135,8 @@ export default function ColorMatch() {
                 }
 
                 setShowSaveModal(false);
-                alert('¡Fórmula guardada con éxito!');
+                setHasSavedNewFormula(true);
+                setShowSaveSuccessModal(true);
             } else {
                 const err = await res.json();
                 setSaveModalError(err.error || 'Error al guardar la fórmula.');
@@ -1143,6 +1146,16 @@ export default function ColorMatch() {
             setSaveModalError('Error de conexión al guardar la fórmula.');
         } finally {
             setIsSavingFormula(false);
+        }
+    };
+
+    const handleReturnToResults = () => {
+        setSelectedMatch(null);
+        setComponentColors([]);
+        setPrepareAmount(1.0);
+        if (hasSavedNewFormula) {
+            setHasSavedNewFormula(false);
+            handleSearch();
         }
     };
 
@@ -1186,9 +1199,7 @@ export default function ColorMatch() {
             <header className="fixed top-0 z-10 flex w-full items-center justify-between border-b border-black/10 bg-[#CC5200] shadow-lg px-4 py-4">
                 <button onClick={() => {
                     if (selectedMatch) {
-                        setSelectedMatch(null);
-                        setComponentColors([]);
-                        setPrepareAmount(1.0);
+                        handleReturnToResults();
                     } else {
                         navigate('/', { state: { activeView: 'colorimetria' } });
                     }
@@ -1780,11 +1791,7 @@ export default function ColorMatch() {
                                         <Beaker className="h-3.5 w-3.5 text-[#a38105]" />
                                         Componentes de la Fórmula
                                     </h3>
-                                    <button onClick={() => {
-                                        setSelectedMatch(null);
-                                        setComponentColors([]);
-                                        setPrepareAmount(1.0);
-                                    }} className="text-[10px] text-slate-500 hover:text-slate-900 dark:text-white transition-colors">
+                                    <button onClick={handleReturnToResults} className="text-[10px] text-slate-500 hover:text-slate-900 dark:text-white transition-colors">
                                         <span className="mr-1">←</span> Volver a resultados
                                     </button>
                                 </div>
@@ -2183,6 +2190,50 @@ export default function ColorMatch() {
                                     className="py-3.5 rounded-2xl bg-[#CC5200] text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-[#CC5200]/30 hover:bg-[#CC5200]/90 transition-all disabled:opacity-50"
                                 >
                                     {isSavingFormula ? 'Guardando...' : 'Guardar'}
+                                </button>
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Modal Éxito al Guardar Fórmula */}
+            <AnimatePresence>
+                {showSaveSuccessModal && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onClick={() => setShowSaveSuccessModal(false)}
+                        className="fixed inset-0 z-[120] flex items-center justify-center bg-[#0A0F14]/85 backdrop-blur-sm p-4"
+                    >
+                        <motion.div
+                            initial={{ scale: 0.92, opacity: 0, y: 12 }}
+                            animate={{ scale: 1, opacity: 1, y: 0 }}
+                            exit={{ scale: 0.92, opacity: 0, y: 12 }}
+                            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#161D24] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-center"
+                        >
+                            <div className="p-6 pt-8 pb-5 flex flex-col items-center">
+                                <div className="w-16 h-16 rounded-2xl bg-[#CC5200]/15 border border-[#CC5200]/30 flex items-center justify-center mb-4 shadow-lg shadow-[#CC5200]/10">
+                                    <Check className="w-8 h-8 text-[#CC5200]" strokeWidth={2.75} />
+                                </div>
+                                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                                    ¡Fórmula guardada con éxito!
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                                    La fórmula ha sido registrada en tu catálogo personal.
+                                </p>
+                            </div>
+
+                            <div className="px-6 pb-6">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSaveSuccessModal(false)}
+                                    className="w-full py-3.5 rounded-2xl bg-[#CC5200] text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-[#CC5200]/30 hover:bg-[#CC5200]/90 transition-all"
+                                >
+                                    Aceptar
                                 </button>
                             </div>
                         </motion.div>
