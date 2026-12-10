@@ -1846,25 +1846,18 @@ export default function ColorMatch() {
                                 )}
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <motion.button
-                                    whileTap={{ scale: 0.97 }}
-                                    onClick={handleOpenSaveModal}
-                                    className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest shadow-xl active:shadow-none transition-all hover:bg-slate-300 dark:hover:bg-slate-700 hover:text-slate-900 dark:text-white"
-                                >
-                                    <Check className="h-4 w-4 text-[#a38105]" />
-                                    Guardar Fórmula
-                                </motion.button>
-
-                                <motion.button
-                                    whileTap={{ scale: 0.97 }}
-                                    onClick={handleSendToQC}
-                                    className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-[#CC5200] text-slate-900 dark:text-white font-bold text-xs uppercase tracking-widest shadow-xl shadow-[#CC5200]/30 active:shadow-none transition-all hover:bg-[#CC5200]/80"
-                                >
-                                    <Sparkles className="h-4 w-4" />
-                                    Enviar a QC
-                                </motion.button>
-                            </div>
+                            {isSuper && (
+                                <div className="grid grid-cols-1 gap-3">
+                                    <motion.button
+                                        whileTap={{ scale: 0.97 }}
+                                        onClick={handleOpenSaveModal}
+                                        className="flex items-center justify-center gap-3 py-4 rounded-2xl bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest shadow-xl active:shadow-none transition-all hover:bg-slate-300 dark:hover:bg-slate-700 hover:text-slate-900 dark:text-white"
+                                    >
+                                        <Check className="h-4 w-4 text-[#a38105]" />
+                                        Guardar Fórmula
+                                    </motion.button>
+                                </div>
+                            )}
                         </motion.div>
                     )}
                 </AnimatePresence>
