@@ -644,6 +644,7 @@ export default function ColorMatch() {
         console.log(`Iniciando búsqueda de color - L:${hasLab ? l : 'N/A'}, A:${hasLab ? a : 'N/A'}, B:${hasLab ? b : 'N/A'}, formula:${trimmedFormulaName || 'N/A'}, cliente:${selectedClient?.CODIGO ?? 'N/A'}, límite:${limit}`);
         setIsSearching(true);
         setHasSearched(true);
+        setSearchResults([]);
         setSelectedMatch(null);
         setComponentColors([]);
 
@@ -1645,13 +1646,20 @@ export default function ColorMatch() {
                             animate={{ opacity: 1, y: 0 }}
                             className="space-y-3"
                         >
-                            <h2 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
-                                {searchResults.length > 0
-                                    ? `${searchResults.length} fórmulas más cercanas`
-                                    : 'No se encontraron coincidencias'}
-                            </h2>
+                            {isSearching ? (
+                                <div className="flex flex-col items-center justify-center gap-3 py-10">
+                                    <div className="h-7 w-7 rounded-full border-2 border-[#CC5200] border-t-transparent animate-spin" />
+                                    <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Buscando ...</span>
+                                </div>
+                            ) : (
+                                <>
+                                    <h2 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
+                                        {searchResults.length > 0
+                                            ? `${searchResults.length} fórmulas más cercanas`
+                                            : 'No se encontraron coincidencias'}
+                                    </h2>
 
-                            {searchResults.map((match, index) => {
+                                    {searchResults.map((match, index) => {
                                 // Hide other formulas when one is selected
                                 if (selectedMatch && selectedMatch !== match) {
                                     return null;
@@ -1774,6 +1782,8 @@ export default function ColorMatch() {
                                     </motion.div>
                                 );
                             })}
+                                </>
+                            )}
                         </motion.div>
                     )}
                 </AnimatePresence>
@@ -2005,14 +2015,9 @@ export default function ColorMatch() {
 
                                         {/* Delta E single-line card */}
                                         <div className="rounded-xl border border-[#CC5200]/30 bg-white dark:bg-slate-950/60 px-4 py-3 flex items-center justify-between gap-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="h-9 w-9 rounded-xl bg-[#CC5200] flex items-center justify-center shadow-md shadow-[#CC5200]/30 flex-shrink-0">
-                                                    <span className="font-black text-xs text-white">ΔE</span>
-                                                </div>
-                                                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#CC5200]">
-                                                    Delta E
-                                                </span>
-                                            </div>
+                                            <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#CC5200]">
+                                                Delta E
+                                            </span>
                                             <span className="font-mono text-2xl sm:text-3xl font-black tracking-tighter text-slate-900 dark:text-white">
                                                 {selectedMatch.deltaE.toFixed(2)}
                                             </span>

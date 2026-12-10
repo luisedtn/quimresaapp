@@ -1419,23 +1419,12 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                             />
 
                                             <div className="relative z-10 w-full flex items-center justify-between gap-4">
-                                                <div className="flex items-center gap-3">
-                                                    <div
-                                                        className="h-10 w-10 rounded-xl flex items-center justify-center shadow-lg flex-shrink-0"
-                                                        style={{
-                                                            backgroundColor: 'var(--accent-orange)',
-                                                            boxShadow: '0 4px 16px rgba(184,93,0,0.4)'
-                                                        }}
-                                                    >
-                                                        <span className="font-black text-xs text-white">ΔE</span>
-                                                    </div>
-                                                    <span
-                                                        className="text-xs font-bold uppercase tracking-[0.2em]"
-                                                        style={{ color: 'var(--accent-orange)' }}
-                                                    >
-                                                        Delta E
-                                                    </span>
-                                                </div>
+                                                <span
+                                                    className="text-xs font-bold uppercase tracking-[0.2em]"
+                                                    style={{ color: 'var(--accent-orange)' }}
+                                                >
+                                                    Delta E
+                                                </span>
                                                 <span
                                                     className="font-mono text-3xl sm:text-4xl font-black tracking-tighter drop-shadow-lg"
                                                     style={{ color: 'var(--text-primary)' }}
