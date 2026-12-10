@@ -22,6 +22,36 @@ function labToHex(l: number, a: number, b: number): string {
     return `#${gamma(rl).toString(16).padStart(2, '0')}${gamma(gl).toString(16).padStart(2, '0')}${gamma(bl).toString(16).padStart(2, '0')}`;
 }
 
+function labToRgb(l: number, a: number, b: number): { r: number; g: number; b: number } {
+    const fy = (l + 16) / 116;
+    const fx = a / 500 + fy;
+    const fz = fy - b / 200;
+    const fx3 = fx * fx * fx, fy3 = fy * fy * fy, fz3 = fz * fz * fz;
+    const xr = fx3 > 0.008856 ? fx3 : (fx - 16 / 116) / 7.787;
+    const yr = fy3 > 0.008856 ? fy3 : (fy - 16 / 116) / 7.787;
+    const zr = fz3 > 0.008856 ? fz3 : (fz - 16 / 116) / 7.787;
+    const rl = xr * 3.2406 + yr * -1.5372 + zr * -0.4986;
+    const gl = xr * -0.9689 + yr * 1.8758 + zr * 0.0415;
+    const bl = xr * 0.0557 + yr * -0.2040 + zr * 1.0570;
+    const gamma = (c: number) =>
+        Math.max(0, Math.min(255, Math.round((c > 0.0031308 ? 1.055 * Math.pow(c, 1 / 2.4) - 0.055 : 12.92 * c) * 255)));
+    return { r: gamma(rl), g: gamma(gl), b: gamma(bl) };
+}
+
+function rgbToLab(r: number, g: number, b: number): { l: number; a: number; b: number } {
+    const invGamma = (v: number) => {
+        const s = v / 255;
+        return s > 0.04045 ? Math.pow((s + 0.055) / 1.055, 2.4) : s / 12.92;
+    };
+    const rl = invGamma(r), gl = invGamma(g), bl = invGamma(b);
+    const xr = rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375;
+    const yr = rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750;
+    const zr = rl * 0.0193339 + gl * 0.1191920 + bl * 0.9503041;
+    const toF = (v: number) => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+    const fx = toF(xr), fy = toF(yr), fz = toF(zr);
+    return { l: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) };
+}
+
 const getFormulaColor = (f: any) => {
     const l = f.L !== undefined && f.L !== null ? f.L : f.l;
     const a = f.A !== undefined && f.A !== null ? f.A : f.a;
@@ -38,10 +68,31 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
     const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
 
+    // Manual search state (matching ColorMatch)
+    const [formulaNameSearch, setFormulaNameSearch] = useState('');
+    const [clientSearchText, setClientSearchText] = useState('');
+    const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(null);
+    const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+    const [showClientDropdown, setShowClientDropdown] = useState(false);
+    const [isSearchingClients, setIsSearchingClients] = useState(false);
+    const clientInputRef = useRef<HTMLInputElement>(null);
+    const lInputRef = useRef<HTMLInputElement>(null);
+
+    const [patronL, setPatronL] = useState('');
+    const [patronA, setPatronA] = useState('');
+    const [patronB, setPatronB] = useState('');
+    const [patronRed, setPatronRed] = useState('');
+    const [patronGreen, setPatronGreen] = useState('');
+    const [patronBlue, setPatronBlue] = useState('');
+    const labRef = useRef({ l: '', a: '', b: '' });
+    const rgbRef = useRef({ r: '', g: '', b: '' });
+    const [manualSearchParams, setManualSearchParams] = useState<{
+        name: string;
+        lab: { l: number; a: number; b: number } | null;
+    } | null>(null);
+
     const [formulas, setFormulas] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
 
     const [marcas, setMarcas] = useState<any[]>([]);
     const [cartas, setCartas] = useState<any[]>([]);
@@ -72,13 +123,77 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    // Debounce search
+    // Client autocomplete search
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedSearchTerm(searchTerm);
-        }, 400);
+        const query = clientSearchText.trim();
+        if (query.length < 3 || (selectedClient && (selectedClient.NOMBRE || '').trim() === query)) {
+            setClientSuggestions([]);
+            if (query.length < 3) setShowClientDropdown(false);
+            return;
+        }
+        const timer = setTimeout(async () => {
+            setIsSearchingClients(true);
+            try {
+                const token = localStorage.getItem('token');
+                const res = await fetch(`${API_BASE_URL}/api/clientes?q=${encodeURIComponent(query)}&limit=15`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    setClientSuggestions(Array.isArray(data) ? data : []);
+                    setShowClientDropdown(true);
+                }
+            } catch (err) {
+                console.error('Error searching clients:', err);
+            } finally {
+                setIsSearchingClients(false);
+            }
+        }, 300);
         return () => clearTimeout(timer);
-    }, [searchTerm]);
+    }, [clientSearchText, selectedClient]);
+
+    const handleLabChange = (field: string, value: string) => {
+        if (field === 'L*') { setPatronL(value); labRef.current.l = value; }
+        else if (field === 'a*') { setPatronA(value); labRef.current.a = value; }
+        else { setPatronB(value); labRef.current.b = value; }
+        const l = parseFloat(labRef.current.l);
+        const a = parseFloat(labRef.current.a);
+        const b = parseFloat(labRef.current.b);
+        if (!isNaN(l) && !isNaN(a) && !isNaN(b)) {
+            const c = labToRgb(l, a, b);
+            setPatronRed(c.r.toString());
+            setPatronGreen(c.g.toString());
+            setPatronBlue(c.b.toString());
+            rgbRef.current = { r: c.r.toString(), g: c.g.toString(), b: c.b.toString() };
+        }
+    };
+
+    const handleRgbChange = (field: string, value: string) => {
+        if (field === 'R') { setPatronRed(value); rgbRef.current.r = value; }
+        else if (field === 'G') { setPatronGreen(value); rgbRef.current.g = value; }
+        else { setPatronBlue(value); rgbRef.current.b = value; }
+        const r = parseInt(rgbRef.current.r);
+        const g = parseInt(rgbRef.current.g);
+        const b = parseInt(rgbRef.current.b);
+        if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
+            const lab = rgbToLab(r, g, b);
+            setPatronL(lab.l.toFixed(2));
+            setPatronA(lab.a.toFixed(2));
+            setPatronB(lab.b.toFixed(2));
+            labRef.current = { l: lab.l.toFixed(2), a: lab.a.toFixed(2), b: lab.b.toFixed(2) };
+        }
+    };
+
+    const handleManualSearch = () => {
+        const l = parseFloat(patronL);
+        const a = parseFloat(patronA);
+        const b = parseFloat(patronB);
+        const hasLab = !isNaN(l) && !isNaN(a) && !isNaN(b);
+        setManualSearchParams({
+            name: formulaNameSearch.trim(),
+            lab: hasLab ? { l, a, b } : null,
+        });
+    };
 
     // Fetch initial data (Filters)
     useEffect(() => {
@@ -141,7 +256,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         setFormulas([]);
         setPage(1);
         setHasMore(true);
-    }, [debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
+    }, [manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
 
     useEffect(() => {
         const fetchFormulas = async () => {
@@ -150,10 +265,13 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
             else setLoadingMore(true);
 
             try {
-                const isDeviceSearch = inputMode === 'device' && deviceLab !== null;
-                let url = isDeviceSearch
-                    ? `${API_BASE_URL}/api/formulas-standard?page=1&limit=5000`
-                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=25&q=${encodeURIComponent(debouncedSearchTerm)}`;
+                const activeLab = inputMode === 'device' ? deviceLab : manualSearchParams?.lab ?? null;
+                const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : '';
+                const isLabSearch = activeLab !== null;
+
+                let url = isLabSearch
+                    ? `${API_BASE_URL}/api/formulas-standard?page=1&limit=5000${activeName ? `&q=${encodeURIComponent(activeName)}` : ''}`
+                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=25&q=${encodeURIComponent(activeName)}`;
                 if (selectedIDMarca) url += `&idmarca=${selectedIDMarca}`;
                 if (selectedIDProducto) url += `&idproducto=${selectedIDProducto}`;
                 if (selectedIDCarta) url += `&idcarta=${selectedIDCarta}`;
@@ -168,7 +286,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 }
 
                 const data = await response.json();
-                if (isDeviceSearch && deviceLab) {
+                if (isLabSearch && activeLab) {
                     const scored = data
                         .map((f: any) => {
                             const fl = f.L !== undefined && f.L !== null ? f.L : f.l;
@@ -176,9 +294,9 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                             const fb = f.B !== undefined && f.B !== null ? f.B : f.b;
                             if (fl === undefined || fl === null || fl === '') return null;
                             const de = deltaE2000(
-                                deviceLab.l,
-                                deviceLab.a,
-                                deviceLab.b,
+                                activeLab.l,
+                                activeLab.a,
+                                activeLab.b,
                                 parseFloat(String(fl)),
                                 parseFloat(String(fa ?? 0)),
                                 parseFloat(String(fb ?? 0))
@@ -203,7 +321,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         };
 
         fetchFormulas();
-    }, [page, debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
+    }, [page, manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
 
     const handleFormulaClick = (f: any) => {
         // Standard formulas usually use different field names in DB than Personal ones
@@ -287,17 +405,199 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                     </button>
                 </div>
 
-                {/* Manual Search Bar */}
+                {/* Manual Search Form (matching ColorMatch) */}
                 {inputMode === 'manual' ? (
-                    <div className="relative mb-4">
-                        <Search className="absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                        <input
-                            type="text"
-                            placeholder="Buscar por nombre de color..."
-                            className="w-full rounded-xl bg-slate-900 border border-slate-800 py-3 pr-4 pl-11 text-sm text-black focus:ring-2 focus:ring-[var(--accent-orange)]/30 focus:border-[var(--accent-orange)] outline-none transition-all"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
+                    <div className="mb-4 space-y-3 bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
+                        <div className="flex flex-col gap-1">
+                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                Nombre de Fórmula
+                            </label>
+                            <input
+                                type="text"
+                                enterKeyHint="next"
+                                value={formulaNameSearch}
+                                onChange={(e) => setFormulaNameSearch(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.keyCode === 13) {
+                                        e.preventDefault();
+                                        clientInputRef.current?.focus();
+                                    }
+                                }}
+                                onFocus={(e) => e.target.select()}
+                                placeholder="Ej: Rojo Carmín..."
+                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-white outline-none transition-all focus:border-[#CC5200]/50"
+                            />
+                        </div>
+
+                        <div className="flex flex-col gap-1 relative">
+                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                Cliente
+                            </label>
+                            <div className="relative">
+                                <input
+                                    ref={clientInputRef}
+                                    type="text"
+                                    enterKeyHint="done"
+                                    value={clientSearchText}
+                                    onChange={(e) => {
+                                        setClientSearchText(e.target.value);
+                                        if (selectedClient && e.target.value !== selectedClient.NOMBRE) {
+                                            setSelectedClient(null);
+                                        }
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if ((e.key === 'Enter' || e.keyCode === 13) && clientSuggestions.length > 0) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            const first = clientSuggestions[0];
+                                            setSelectedClient(first);
+                                            setClientSearchText(first.NOMBRE || '');
+                                            setShowClientDropdown(false);
+                                            lInputRef.current?.focus();
+                                        }
+                                    }}
+                                    onFocus={(e) => {
+                                        e.target.select();
+                                        if (clientSuggestions.length > 0 && !selectedClient) {
+                                            setShowClientDropdown(true);
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        setTimeout(() => setShowClientDropdown(false), 150);
+                                    }}
+                                    placeholder="Escriba 3+ caracteres para buscar cliente..."
+                                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 pr-8 text-sm text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                />
+                                {(clientSearchText || selectedClient) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setClientSearchText('');
+                                            setSelectedClient(null);
+                                            setClientSuggestions([]);
+                                            setShowClientDropdown(false);
+                                        }}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs font-bold"
+                                        title="Limpiar cliente"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
+
+                            {showClientDropdown && (
+                                <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl shadow-lg">
+                                    {isSearchingClients ? (
+                                        <div className="px-3 py-2 text-xs text-slate-500">Buscando clientes...</div>
+                                    ) : clientSuggestions.length === 0 ? (
+                                        <div className="px-3 py-2 text-xs text-slate-500">No se encontraron clientes</div>
+                                    ) : (
+                                        clientSuggestions.map((c, idx) => (
+                                            <button
+                                                key={c.CODIGO}
+                                                type="button"
+                                                onMouseDown={(e) => {
+                                                    e.preventDefault();
+                                                    setSelectedClient(c);
+                                                    setClientSearchText(c.NOMBRE);
+                                                    setShowClientDropdown(false);
+                                                    lInputRef.current?.focus();
+                                                }}
+                                                className={`w-full text-left px-3 py-2 text-xs transition-colors border-b last:border-b-0 border-slate-800 ${idx === 0
+                                                    ? 'bg-[#CC5200]/20 text-[#CC5200] font-semibold'
+                                                    : 'text-slate-200 hover:bg-slate-800'
+                                                    }`}
+                                            >
+                                                {c.NOMBRE}
+                                            </button>
+                                        ))
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+                            {[
+                                { label: 'L*', value: patronL },
+                                { label: 'a*', value: patronA },
+                                { label: 'b*', value: patronB },
+                            ].map((field) => (
+                                <div key={field.label} className="flex flex-col gap-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                        {field.label}
+                                    </label>
+                                    <input
+                                        ref={field.label === 'L*' ? lInputRef : undefined}
+                                        type="number"
+                                        step="0.01"
+                                        value={field.value}
+                                        onChange={(e) => handleLabChange(field.label, e.target.value)}
+                                        onFocus={(e) => e.target.select()}
+                                        placeholder="0.00"
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="relative my-2">
+                            <div className="absolute inset-0 flex items-center">
+                                <div className="w-full border-t border-slate-800" />
+                            </div>
+                            <div className="relative flex justify-center">
+                                <span className="bg-[#0A0F14] px-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                                    O RGB
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                            {[
+                                { label: 'R', value: patronRed, max: 255, step: '1' },
+                                { label: 'G', value: patronGreen, max: 255, step: '1' },
+                                { label: 'B', value: patronBlue, max: 255, step: '1' },
+                            ].map((field) => (
+                                <div key={field.label} className="flex flex-col gap-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                        {field.label}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max={field.max}
+                                        step={field.step}
+                                        value={field.value}
+                                        onChange={(e) => handleRgbChange(field.label, e.target.value)}
+                                        onFocus={(e) => e.target.select()}
+                                        placeholder="0"
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+
+                        <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.97 }}
+                            onClick={handleManualSearch}
+                            disabled={(!patronL && !patronA && !patronB && !formulaNameSearch.trim() && !selectedClient) || loading}
+                            className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || formulaNameSearch.trim() || selectedClient) && !loading
+                                ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
+                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                }`}
+                        >
+                            {loading && manualSearchParams ? (
+                                <>
+                                    <div className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                                    Buscando coincidencias...
+                                </>
+                            ) : (
+                                <>
+                                    <Search className="h-4 w-4" />
+                                    Buscar Fórmulas Cercanas
+                                </>
+                            )}
+                        </motion.button>
                     </div>
                 ) : (
                     <div className="mb-4 rounded-xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between gap-3">
@@ -407,7 +707,23 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                 </div>
 
                                 <button
-                                    onClick={() => { setSelectedIDMarca(''); setSelectedIDProducto(''); setSelectedIDCarta(''); setSearchTerm(''); }}
+                                    onClick={() => {
+                                        setSelectedIDMarca('');
+                                        setSelectedIDProducto('');
+                                        setSelectedIDCarta('');
+                                        setFormulaNameSearch('');
+                                        setClientSearchText('');
+                                        setSelectedClient(null);
+                                        setPatronL('');
+                                        setPatronA('');
+                                        setPatronB('');
+                                        setPatronRed('');
+                                        setPatronGreen('');
+                                        setPatronBlue('');
+                                        labRef.current = { l: '', a: '', b: '' };
+                                        rgbRef.current = { r: '', g: '', b: '' };
+                                        setManualSearchParams(null);
+                                    }}
                                     className="mt-2 text-[10px] font-bold text-[#B85D00] uppercase tracking-widest hover:text-[#9E4F00] transition-colors"
                                 >
                                     Limpiar Filtros
