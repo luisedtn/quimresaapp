@@ -1035,9 +1035,15 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
                                                         type="number"
                                                         min="0"
                                                         step="0.1"
+                                                        enterKeyHint="done"
                                                         value={liters}
                                                         onChange={(e) => setLiters(e.target.value)}
                                                         onFocus={(e) => e.target.select()}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.currentTarget.blur();
+                                                            }
+                                                        }}
                                                         className="w-24 px-3 py-1.5 rounded-xl text-right font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-[#CC5200]/50"
                                                         style={{
                                                             backgroundColor: 'var(--bg-primary)',

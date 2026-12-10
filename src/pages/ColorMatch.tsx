@@ -1859,9 +1859,15 @@ export default function ColorMatch() {
                                         type="number"
                                         min="0"
                                         step="0.01"
+                                        enterKeyHint="done"
                                         value={prepareAmount}
                                         onChange={(e) => setPrepareAmount(e.target.value)}
                                         onFocus={(e) => e.target.select()}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.currentTarget.blur();
+                                            }
+                                        }}
                                         onBlur={() => {
                                             const val = normalizeDecimal(prepareAmount);
                                             if (val <= 0) setPrepareAmount(1.0);
@@ -1881,9 +1887,6 @@ export default function ColorMatch() {
                                         <Beaker className="h-3.5 w-3.5 text-[#a38105]" />
                                         Componentes de la Fórmula
                                     </h3>
-                                    <button onClick={handleReturnToResults} className="text-[10px] text-slate-500 hover:text-slate-900 dark:text-white transition-colors">
-                                        <span className="mr-1">←</span> Volver a resultados
-                                    </button>
                                 </div>
 
                                 {/* Tabs Navigation */}

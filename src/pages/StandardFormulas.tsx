@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Search, Beaker, Filter, ChevronUp, ClipboardCheck, Tag, Box, Scroll } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { ArrowLeft, Search, Beaker, Filter, ChevronUp, ClipboardCheck, Tag, Box, Scroll, Keyboard, Scan, RefreshCw, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { API_BASE_URL } from '../config';
 import DetalleFormula from '../components/DetalleFormula';
+import { useNixDevice } from '../hooks/useNixDevice';
+import { deltaE2000 } from '../services/NixBluetoothService';
 
 function labToHex(l: number, a: number, b: number): string {
     const y = (l + 16) / 116;
@@ -30,6 +32,12 @@ const getFormulaColor = (f: any) => {
 
 export default function StandardFormulas({ onLogout }: { onLogout: () => void }) {
     const navigate = useNavigate();
+    const location = useLocation();
+    const { isConnected, measure, isMeasuring } = useNixDevice();
+
+    const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
+    const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
+
     const [formulas, setFormulas] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -105,11 +113,35 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         if (node) observer.current.observe(node);
     }, [loading, loadingMore, hasMore]);
 
+    const handleDeviceCapture = async () => {
+        if (!isConnected) {
+            navigate('/colorimetro', { state: { returnTo: '/standard-formulas', autoRead: true } });
+            return;
+        }
+        const result = await measure();
+        if (result) {
+            setDeviceLab({
+                l: parseFloat(result.color.L.toFixed(2)),
+                a: parseFloat(result.color.a.toFixed(2)),
+                b: parseFloat(result.color.b.toFixed(2)),
+            });
+        }
+    };
+
+    useEffect(() => {
+        if (isConnected && location.state?.autoRead) {
+            navigate('.', { replace: true, state: { ...location.state, autoRead: undefined } });
+            setInputMode('device');
+            handleDeviceCapture();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isConnected, location.state, navigate]);
+
     useEffect(() => {
         setFormulas([]);
         setPage(1);
         setHasMore(true);
-    }, [debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta]);
+    }, [debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
 
     useEffect(() => {
         const fetchFormulas = async () => {
@@ -118,7 +150,10 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
             else setLoadingMore(true);
 
             try {
-                let url = `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=25&q=${encodeURIComponent(debouncedSearchTerm)}`;
+                const isDeviceSearch = inputMode === 'device' && deviceLab !== null;
+                let url = isDeviceSearch
+                    ? `${API_BASE_URL}/api/formulas-standard?page=1&limit=5000`
+                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=25&q=${encodeURIComponent(debouncedSearchTerm)}`;
                 if (selectedIDMarca) url += `&idmarca=${selectedIDMarca}`;
                 if (selectedIDProducto) url += `&idproducto=${selectedIDProducto}`;
                 if (selectedIDCarta) url += `&idcarta=${selectedIDCarta}`;
@@ -133,10 +168,32 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 }
 
                 const data = await response.json();
-                if (page === 1) setFormulas(data);
-                else setFormulas(prev => [...prev, ...data]);
-
-                setHasMore(data.length === 25);
+                if (isDeviceSearch && deviceLab) {
+                    const scored = data
+                        .map((f: any) => {
+                            const fl = f.L !== undefined && f.L !== null ? f.L : f.l;
+                            const fa = f.A !== undefined && f.A !== null ? f.A : f.a;
+                            const fb = f.B !== undefined && f.B !== null ? f.B : f.b;
+                            if (fl === undefined || fl === null || fl === '') return null;
+                            const de = deltaE2000(
+                                deviceLab.l,
+                                deviceLab.a,
+                                deviceLab.b,
+                                parseFloat(String(fl)),
+                                parseFloat(String(fa ?? 0)),
+                                parseFloat(String(fb ?? 0))
+                            );
+                            return { ...f, _deltaE: de };
+                        })
+                        .filter(Boolean)
+                        .sort((a: any, b: any) => a._deltaE - b._deltaE);
+                    setFormulas(scored);
+                    setHasMore(false);
+                } else {
+                    if (page === 1) setFormulas(data);
+                    else setFormulas(prev => [...prev, ...data]);
+                    setHasMore(data.length === 25);
+                }
             } catch (err) {
                 console.error("Error fetching standard formulas:", err);
             } finally {
@@ -146,7 +203,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         };
 
         fetchFormulas();
-    }, [page, debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta]);
+    }, [page, debouncedSearchTerm, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
 
     const handleFormulaClick = (f: any) => {
         // Standard formulas usually use different field names in DB than Personal ones
@@ -201,17 +258,101 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
             </header>
 
             <main className="pt-24 px-4 max-w-2xl mx-auto w-full flex-grow">
-                {/* Search Bar */}
-                <div className="relative mb-4">
-                    <Search className="absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                    <input
-                        type="text"
-                        placeholder="Buscar por nombre de color..."
-                        className="w-full rounded-xl bg-slate-900 border border-slate-800 py-3 pr-4 pl-11 text-sm text-black focus:ring-2 focus:ring-[var(--accent-orange)]/30 focus:border-[var(--accent-orange)] outline-none transition-all"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                    />
+                {/* Search Mode Tabs */}
+                <div className="flex gap-2 mb-3">
+                    <button
+                        type="button"
+                        onClick={() => setInputMode('manual')}
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual'
+                            ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
+                            }`}
+                    >
+                        <Keyboard className="h-3.5 w-3.5" />
+                        Manual
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setInputMode('device');
+                            handleDeviceCapture();
+                        }}
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'device'
+                            ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
+                            }`}
+                    >
+                        <Scan className="h-3.5 w-3.5" />
+                        Dispositivo
+                    </button>
                 </div>
+
+                {/* Manual Search Bar */}
+                {inputMode === 'manual' ? (
+                    <div className="relative mb-4">
+                        <Search className="absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                        <input
+                            type="text"
+                            placeholder="Buscar por nombre de color..."
+                            className="w-full rounded-xl bg-slate-900 border border-slate-800 py-3 pr-4 pl-11 text-sm text-black focus:ring-2 focus:ring-[var(--accent-orange)]/30 focus:border-[var(--accent-orange)] outline-none transition-all"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                        />
+                    </div>
+                ) : (
+                    <div className="mb-4 rounded-xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between gap-3">
+                        {deviceLab ? (
+                            <>
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div
+                                        className="w-10 h-10 rounded-lg border border-slate-700 shrink-0"
+                                        style={{ backgroundColor: labToHex(deviceLab.l, deviceLab.a, deviceLab.b) }}
+                                    />
+                                    <div className="text-xs text-slate-300 truncate">
+                                        <span className="font-bold text-white block">Lectura del dispositivo</span>
+                                        <span className="text-[11px] text-slate-400">
+                                            L: {deviceLab.l.toFixed(1)} · a: {deviceLab.a.toFixed(1)} · b: {deviceLab.b.toFixed(1)}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={handleDeviceCapture}
+                                        disabled={isMeasuring}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#CC5200] text-white text-[10px] font-bold uppercase tracking-wider hover:bg-[#b54900] transition-colors disabled:opacity-50"
+                                    >
+                                        <RefreshCw className={`h-3 w-3 ${isMeasuring ? 'animate-spin' : ''}`} />
+                                        {isMeasuring ? 'Midiendo...' : 'Medir'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDeviceLab(null)}
+                                        className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                                        aria-label="Limpiar lectura"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="w-full flex items-center justify-between gap-3">
+                                <span className="text-xs text-slate-400">
+                                    {isMeasuring ? 'Midiendo color con el dispositivo...' : 'Realiza una lectura con el colorímetro para buscar por ΔE.'}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={handleDeviceCapture}
+                                    disabled={isMeasuring}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#CC5200] text-white text-[10px] font-bold uppercase tracking-wider hover:bg-[#b54900] transition-colors shrink-0 disabled:opacity-50"
+                                >
+                                    <Scan className="h-3.5 w-3.5" />
+                                    {isMeasuring ? 'Midiendo...' : 'Capturar'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Filters Panel */}
                 <AnimatePresence>
@@ -298,7 +439,14 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                     }}
                                 />
                                 <div className="flex-grow p-4">
-                                    <h3 className="text-sm font-bold mb-1" style={{ color: 'var(--text-primary)' }}>{f.NOMBRE}</h3>
+                                    <div className="flex items-start justify-between gap-2 mb-1">
+                                        <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{f.NOMBRE}</h3>
+                                        {f._deltaE !== undefined && (
+                                            <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#CC5200]/20 border border-[#CC5200]/40 text-[#CC5200] text-[10px] font-bold">
+                                                ΔE {f._deltaE.toFixed(2)}
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="flex flex-wrap gap-2 mb-3">
                                         {f.marca && <span className="formula-card__base-badge">{f.marca.NOMBRE}</span>}
                                         {f.producto && <span className="formula-card__code text-[8px]">{f.producto.PRODUCTO}</span>}
