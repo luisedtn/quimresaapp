@@ -1108,23 +1108,25 @@ export default function ColorMatch() {
                     ? Number(saveFormulaClientId)
                     : userDataObj?.idcliente;
 
-                setSelectedMatch((prev) => {
-                    if (!prev) return prev;
-                    return {
-                        ...prev,
-                        source: 'personal',
-                        formula: {
-                            ...prev.formula,
-                            ID: newId ?? prev.formula.ID,
-                            id: newId ?? prev.formula.id,
-                            IDFORMULA: newId ?? prev.formula.IDFORMULA,
-                            NOMBREFORMULA: trimmedName,
-                            NOMBRE: trimmedName,
-                            IDCLIENTE: targetClientId ?? prev.formula.IDCLIENTE,
-                            LOTE: newLote,
-                        },
-                    };
-                });
+                const updatedMatch: MatchResult = {
+                    ...selectedMatch,
+                    source: 'personal',
+                    formula: {
+                        ...selectedMatch.formula,
+                        ID: newId ?? selectedMatch.formula.ID,
+                        id: newId ?? selectedMatch.formula.id,
+                        IDFORMULA: newId ?? selectedMatch.formula.IDFORMULA,
+                        NOMBREFORMULA: trimmedName,
+                        NOMBRE: trimmedName,
+                        IDCLIENTE: targetClientId ?? selectedMatch.formula.IDCLIENTE,
+                        LOTE: newLote,
+                    },
+                };
+
+                setSearchResults((prevResults) =>
+                    prevResults.map((m) => (m === selectedMatch ? updatedMatch : m))
+                );
+                setSelectedMatch(updatedMatch);
 
                 if (newLote) {
                     setCurrentLote(newLote);
