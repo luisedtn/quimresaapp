@@ -1101,6 +1101,35 @@ export default function ColorMatch() {
             });
 
             if (res.ok) {
+                const data = await res.json();
+                const newId = data?.id;
+                const newLote = saveFormulaLote.trim();
+                const targetClientId = saveFormulaClientId
+                    ? Number(saveFormulaClientId)
+                    : userDataObj?.idcliente;
+
+                setSelectedMatch((prev) => {
+                    if (!prev) return prev;
+                    return {
+                        ...prev,
+                        source: 'personal',
+                        formula: {
+                            ...prev.formula,
+                            ID: newId ?? prev.formula.ID,
+                            id: newId ?? prev.formula.id,
+                            IDFORMULA: newId ?? prev.formula.IDFORMULA,
+                            NOMBREFORMULA: trimmedName,
+                            NOMBRE: trimmedName,
+                            IDCLIENTE: targetClientId ?? prev.formula.IDCLIENTE,
+                            LOTE: newLote,
+                        },
+                    };
+                });
+
+                if (newLote) {
+                    setCurrentLote(newLote);
+                }
+
                 setShowSaveModal(false);
                 alert('¡Fórmula guardada con éxito!');
             } else {
