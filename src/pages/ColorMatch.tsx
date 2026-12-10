@@ -1968,9 +1968,6 @@ export default function ColorMatch() {
                                             <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
                                                 Comparativa CIELAB
                                             </h4>
-                                            <span className="text-[10px] font-bold text-[#d4af37]">
-                                                ΔE: {selectedMatch.deltaE.toFixed(2)}
-                                            </span>
                                         </div>
                                         <div className="rounded-xl overflow-hidden border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950/60">
                                             <div className="grid grid-cols-4 bg-slate-200/70 dark:bg-slate-900 border-b border-slate-300 dark:border-slate-800">
@@ -2004,6 +2001,21 @@ export default function ColorMatch() {
                                                     </div>
                                                 </div>
                                             ))}
+                                        </div>
+
+                                        {/* Delta E single-line card */}
+                                        <div className="rounded-xl border border-[#CC5200]/30 bg-white dark:bg-slate-950/60 px-4 py-3 flex items-center justify-between gap-4">
+                                            <div className="flex items-center gap-3">
+                                                <div className="h-9 w-9 rounded-xl bg-[#CC5200] flex items-center justify-center shadow-md shadow-[#CC5200]/30 flex-shrink-0">
+                                                    <span className="font-black text-xs text-white">ΔE</span>
+                                                </div>
+                                                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#CC5200]">
+                                                    Delta E
+                                                </span>
+                                            </div>
+                                            <span className="font-mono text-2xl sm:text-3xl font-black tracking-tighter text-slate-900 dark:text-white">
+                                                {selectedMatch.deltaE.toFixed(2)}
+                                            </span>
                                         </div>
                                     </div>
                                 )}
