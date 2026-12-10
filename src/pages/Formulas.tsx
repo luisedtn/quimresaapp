@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Search, Beaker, Calendar, User, Tag, ChevronUp, ClipboardCheck } from 'lucide-react';
-import { motion } from 'motion/react';
+import { ArrowLeft, Search, Beaker, Calendar, User, Tag, ChevronUp, ClipboardCheck, Keyboard, Scan, RefreshCw, X, Sliders } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { API_BASE_URL } from '../config';
 import DetalleFormula from '../components/DetalleFormula';
 import { getSocket, joinClientRoom } from '../services/socket';
+import { useNixDevice } from '../hooks/useNixDevice';
+import { deltaE2000 } from '../services/NixBluetoothService';
 
 function labToHex(l: number, a: number, b: number): string {
   const y = (l + 16) / 116;
@@ -19,6 +21,36 @@ function labToHex(l: number, a: number, b: number): string {
   const bl = xr * 0.0557 + yr * -0.2040 + zr * 1.0570;
   const gamma = (c: number) => Math.round(Math.max(0, Math.min(255, ((c > 0.0031308 ? 1.055 * Math.pow(c, 1 / 2.4) - 0.055 : 12.92 * c)) * 255)));
   return `#${gamma(rl).toString(16).padStart(2, '0')}${gamma(gl).toString(16).padStart(2, '0')}${gamma(bl).toString(16).padStart(2, '0')}`;
+}
+
+function labToRgb(l: number, a: number, b: number): { r: number; g: number; b: number } {
+  const fy = (l + 16) / 116;
+  const fx = a / 500 + fy;
+  const fz = fy - b / 200;
+  const fx3 = fx * fx * fx, fy3 = fy * fy * fy, fz3 = fz * fz * fz;
+  const xr = fx3 > 0.008856 ? fx3 : (fx - 16 / 116) / 7.787;
+  const yr = fy3 > 0.008856 ? fy3 : (fy - 16 / 116) / 7.787;
+  const zr = fz3 > 0.008856 ? fz3 : (fz - 16 / 116) / 7.787;
+  const rl = xr * 3.2406 + yr * -1.5372 + zr * -0.4986;
+  const gl = xr * -0.9689 + yr * 1.8758 + zr * 0.0415;
+  const bl = xr * 0.0557 + yr * -0.2040 + zr * 1.0570;
+  const gamma = (c: number) =>
+    Math.max(0, Math.min(255, Math.round((c > 0.0031308 ? 1.055 * Math.pow(c, 1 / 2.4) - 0.055 : 12.92 * c) * 255)));
+  return { r: gamma(rl), g: gamma(gl), b: gamma(bl) };
+}
+
+function rgbToLab(r: number, g: number, b: number): { l: number; a: number; b: number } {
+  const invGamma = (v: number) => {
+    const s = v / 255;
+    return s > 0.04045 ? Math.pow((s + 0.055) / 1.055, 2.4) : s / 12.92;
+  };
+  const rl = invGamma(r), gl = invGamma(g), bl = invGamma(b);
+  const xr = rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375;
+  const yr = rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750;
+  const zr = rl * 0.0193339 + gl * 0.1191920 + bl * 0.9503041;
+  const toF = (v: number) => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  const fx = toF(xr), fy = toF(yr), fz = toF(zr);
+  return { l: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) };
 }
 
 const getFormulaColor = (f: any) => {
@@ -48,10 +80,45 @@ interface FormulasProps {
 export default function Formulas({ email, onLogout }: FormulasProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { isConnected, measure, isMeasuring } = useNixDevice();
+
+  const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
+  const [showManualSearch, setShowManualSearch] = useState(false);
+  const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
+  const [maxResults, setMaxResults] = useState<number>(10);
+
+  // Manual search state
+  const [codeSearch, setCodeSearch] = useState('');
+  const [formulaNameSearch, setFormulaNameSearch] = useState('');
+  const [loteSearch, setLoteSearch] = useState('');
+  const [clientSearchText, setClientSearchText] = useState('');
+  const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(null);
+  const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
+  const [showClientDropdown, setShowClientDropdown] = useState(false);
+  const [isSearchingClients, setIsSearchingClients] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const loteInputRef = useRef<HTMLInputElement>(null);
+  const clientInputRef = useRef<HTMLInputElement>(null);
+  const lInputRef = useRef<HTMLInputElement>(null);
+
+  const [patronL, setPatronL] = useState('');
+  const [patronA, setPatronA] = useState('');
+  const [patronB, setPatronB] = useState('');
+  const [patronRed, setPatronRed] = useState('');
+  const [patronGreen, setPatronGreen] = useState('');
+  const [patronBlue, setPatronBlue] = useState('');
+  const labRef = useRef({ l: '', a: '', b: '' });
+  const rgbRef = useRef({ r: '', g: '', b: '' });
+  const [manualSearchParams, setManualSearchParams] = useState<{
+    code: string;
+    name: string;
+    lote: string;
+    clientName: string;
+    lab: { l: number; a: number; b: number } | null;
+  } | null>(null);
+
   const [formulas, setFormulas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'FECHA' | 'NOMBREFORMULA'>('FECHA');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -76,13 +143,105 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
     }
   }, [location.state]);
 
-  // Debounce search term
+  // Client autocomplete search
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearchTerm(searchTerm);
-    }, 400);
+    const query = clientSearchText.trim();
+    if (query.length < 3 || (selectedClient && (selectedClient.NOMBRE || '').trim() === query)) {
+      setClientSuggestions([]);
+      if (query.length < 3) setShowClientDropdown(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setIsSearchingClients(true);
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_BASE_URL}/api/clientes?q=${encodeURIComponent(query)}&limit=15`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setClientSuggestions(Array.isArray(data) ? data : []);
+          setShowClientDropdown(true);
+        }
+      } catch (err) {
+        console.error('Error searching clients:', err);
+      } finally {
+        setIsSearchingClients(false);
+      }
+    }, 300);
     return () => clearTimeout(timer);
-  }, [searchTerm]);
+  }, [clientSearchText, selectedClient]);
+
+  const handleLabChange = (field: string, value: string) => {
+    if (field === 'L*') { setPatronL(value); labRef.current.l = value; }
+    else if (field === 'a*') { setPatronA(value); labRef.current.a = value; }
+    else { setPatronB(value); labRef.current.b = value; }
+    const l = parseFloat(labRef.current.l);
+    const a = parseFloat(labRef.current.a);
+    const b = parseFloat(labRef.current.b);
+    if (!isNaN(l) && !isNaN(a) && !isNaN(b)) {
+      const c = labToRgb(l, a, b);
+      setPatronRed(c.r.toString());
+      setPatronGreen(c.g.toString());
+      setPatronBlue(c.b.toString());
+      rgbRef.current = { r: c.r.toString(), g: c.g.toString(), b: c.b.toString() };
+    }
+  };
+
+  const handleRgbChange = (field: string, value: string) => {
+    if (field === 'R') { setPatronRed(value); rgbRef.current.r = value; }
+    else if (field === 'G') { setPatronGreen(value); rgbRef.current.g = value; }
+    else { setPatronBlue(value); rgbRef.current.b = value; }
+    const r = parseInt(rgbRef.current.r);
+    const g = parseInt(rgbRef.current.g);
+    const b = parseInt(rgbRef.current.b);
+    if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
+      const lab = rgbToLab(r, g, b);
+      setPatronL(lab.l.toFixed(2));
+      setPatronA(lab.a.toFixed(2));
+      setPatronB(lab.b.toFixed(2));
+      labRef.current = { l: lab.l.toFixed(2), a: lab.a.toFixed(2), b: lab.b.toFixed(2) };
+    }
+  };
+
+  const handleManualSearch = () => {
+    const l = parseFloat(patronL);
+    const a = parseFloat(patronA);
+    const b = parseFloat(patronB);
+    const hasLab = !isNaN(l) && !isNaN(a) && !isNaN(b);
+    setManualSearchParams({
+      code: codeSearch.trim(),
+      name: formulaNameSearch.trim(),
+      lote: loteSearch.trim(),
+      clientName: (selectedClient?.NOMBRE || clientSearchText).trim(),
+      lab: hasLab ? { l, a, b } : null,
+    });
+  };
+
+  const handleDeviceCapture = async () => {
+    if (!isConnected) {
+      navigate('/colorimetro', { state: { returnTo: '/formulas', autoRead: true } });
+      return;
+    }
+    const result = await measure();
+    if (result) {
+      setDeviceLab({
+        l: parseFloat(result.color.L.toFixed(2)),
+        a: parseFloat(result.color.a.toFixed(2)),
+        b: parseFloat(result.color.b.toFixed(2)),
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (isConnected && (location.state as any)?.autoRead) {
+      navigate('.', { replace: true, state: { ...(location.state as any), autoRead: undefined } });
+      setInputMode('device');
+      setShowManualSearch(false);
+      handleDeviceCapture();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, location.state, navigate]);
 
   const observer = useRef<IntersectionObserver | null>(null);
   const lastFormulaElementRef = useCallback((node: any) => {
@@ -97,11 +256,10 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
   }, [loading, loadingMore, hasMore]);
 
   useEffect(() => {
-    console.log(`[FORMULAS] Reset por cambio de filtro | sortBy=${sortBy} | search="${debouncedSearchTerm}"`);
     setFormulas([]);
     setPage(1);
     setHasMore(true);
-  }, [debouncedSearchTerm, sortBy]);
+  }, [manualSearchParams, sortBy, inputMode, deviceLab, maxResults]);
 
   useEffect(() => {
     const abortController = new AbortController();
@@ -115,7 +273,18 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         const userDataStr = localStorage.getItem('userData');
         const userData = userDataStr ? JSON.parse(userDataStr) : null;
 
-        const url = `${API_BASE_URL}/api/formulas?page=${page}&limit=25&q=${encodeURIComponent(debouncedSearchTerm)}&sortBy=${sortBy}`;
+        const activeLab = inputMode === 'device' ? deviceLab : manualSearchParams?.lab ?? null;
+        const isLabSearch = activeLab !== null;
+        const activeCode = inputMode === 'manual' ? (manualSearchParams?.code ?? '') : '';
+        const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : '';
+        const activeLote = inputMode === 'manual' ? (manualSearchParams?.lote ?? '') : '';
+        const activeClient = inputMode === 'manual' ? (manualSearchParams?.clientName ?? '') : '';
+        const hasTextFilters = Boolean(activeCode || activeName || activeLote || activeClient);
+        const qParam = activeName || activeCode || activeLote || activeClient || '';
+
+        const url = isLabSearch || hasTextFilters
+          ? `${API_BASE_URL}/api/formulas?page=1&limit=5000&q=${encodeURIComponent(qParam)}&sortBy=${sortBy}`
+          : `${API_BASE_URL}/api/formulas?page=${page}&limit=${maxResults}&q=&sortBy=${sortBy}`;
 
         console.log(`[FORMULAS] Solicitando página ${page} | sortBy=${sortBy} | url=${url}`);
 
@@ -142,18 +311,51 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         }
 
         const data = await response.json();
-        const validData = Array.isArray(data) ? data : [];
+        let validData = Array.isArray(data) ? data : [];
 
-        const sortLabel = sortBy === 'FECHA' ? 'fecha (más reciente)' : 'nombre (alfabético)';
-        console.log(`[FORMULAS] Recibidos ${data.length} registros (${validData.length} en total) | sortBy=${sortBy} (${sortLabel}) | page=${page}`);
-
-        if (page === 1) {
-          setFormulas(validData);
-        } else {
-          setFormulas(prev => [...prev, ...validData]);
+        if (hasTextFilters) {
+          validData = validData.filter((f: any) => {
+            if (activeCode && !String(f.CODIGO ?? '').toLowerCase().includes(activeCode.toLowerCase())) return false;
+            if (activeName && !String(f.NOMBREFORMULA ?? '').toLowerCase().includes(activeName.toLowerCase())) return false;
+            if (activeLote && !String(f.LOTE ?? '').toLowerCase().includes(activeLote.toLowerCase())) return false;
+            if (activeClient && !String(f.NOMBRECLI ?? f.CLIENTE ?? '').toLowerCase().includes(activeClient.toLowerCase())) return false;
+            return true;
+          });
         }
 
-        setHasMore(data.length === 25);
+        if (isLabSearch && activeLab) {
+          const scored = validData
+            .map((f: any) => {
+              const fl = f.LO !== undefined && f.LO !== null && f.LO !== '' ? f.LO : f.L;
+              const fa = f.AO !== undefined && f.AO !== null && f.AO !== '' ? f.AO : f.A;
+              const fb = f.BO !== undefined && f.BO !== null && f.BO !== '' ? f.BO : f.B;
+              if (fl === undefined || fl === null || fl === '') return null;
+              const de = deltaE2000(
+                activeLab.l,
+                activeLab.a,
+                activeLab.b,
+                parseFloat(String(fl)),
+                parseFloat(String(fa ?? 0)),
+                parseFloat(String(fb ?? 0))
+              );
+              return { ...f, _deltaE: de };
+            })
+            .filter(Boolean)
+            .sort((a: any, b: any) => a._deltaE - b._deltaE)
+            .slice(0, maxResults);
+          setFormulas(scored);
+          setHasMore(false);
+        } else if (hasTextFilters) {
+          setFormulas(validData.slice(0, maxResults));
+          setHasMore(false);
+        } else {
+          if (page === 1) {
+            setFormulas(validData);
+          } else {
+            setFormulas(prev => [...prev, ...validData]);
+          }
+          setHasMore(data.length === maxResults);
+        }
       } catch (error: any) {
         if (error.name === 'AbortError') return;
         console.error('Fetch Error (Formulas):', error);
@@ -167,7 +369,7 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
 
     fetchFormulas();
     return () => abortController.abort();
-  }, [page, debouncedSearchTerm, sortBy, reloadTrigger]);
+  }, [page, manualSearchParams, sortBy, reloadTrigger, inputMode, deviceLab, maxResults]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -344,17 +546,369 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
       </header>
 
       <main className="pt-24 px-4 max-w-2xl mx-auto w-full flex-grow">
-        {/* ── Search Bar ── */}
-        <div className="relative mb-4">
-          <Search className="absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Buscar por nombre, lote, cliente o código..."
-            className="w-full rounded-xl bg-slate-900 border border-slate-800 py-3 pr-4 pl-11 text-sm text-black focus:ring-2 focus:ring-[#1B6FA8]/50 focus:border-[#1B6FA8] outline-none transition-all placeholder:text-slate-600"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+        {/* ── Search Mode Tabs ── */}
+        <div className="flex gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (inputMode === 'manual') {
+                setShowManualSearch((prev) => !prev);
+              } else {
+                setInputMode('manual');
+                setShowManualSearch(true);
+              }
+            }}
+            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual' && showManualSearch
+              ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+              : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
+              }`}
+          >
+            <Keyboard className="h-3.5 w-3.5" />
+            Manual
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setInputMode('device');
+              setShowManualSearch(false);
+              handleDeviceCapture();
+            }}
+            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'device'
+              ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+              : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
+              }`}
+          >
+            <Scan className="h-3.5 w-3.5" />
+            Dispositivo
+          </button>
         </div>
+
+        {/* ── Manual Search Form (toggleable) ── */}
+        <AnimatePresence>
+          {inputMode === 'manual' && showManualSearch && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden mb-4"
+            >
+              <div className="space-y-3 bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                    Código
+                  </label>
+                  <input
+                    type="text"
+                    enterKeyHint="next"
+                    value={codeSearch}
+                    onChange={(e) => setCodeSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        nameInputRef.current?.focus();
+                      }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="Ej: 1024..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                    Nombre de Fórmula
+                  </label>
+                  <input
+                    ref={nameInputRef}
+                    type="text"
+                    enterKeyHint="next"
+                    value={formulaNameSearch}
+                    onChange={(e) => setFormulaNameSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        loteInputRef.current?.focus();
+                      }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="Ej: Rojo Carmín..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                    Lote
+                  </label>
+                  <input
+                    ref={loteInputRef}
+                    type="text"
+                    enterKeyHint="next"
+                    value={loteSearch}
+                    onChange={(e) => setLoteSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        clientInputRef.current?.focus();
+                      }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="Ej: L-2025..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1 relative">
+                  <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                    Cliente
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={clientInputRef}
+                      type="text"
+                      enterKeyHint="done"
+                      value={clientSearchText}
+                      onChange={(e) => {
+                        setClientSearchText(e.target.value);
+                        if (selectedClient && e.target.value !== selectedClient.NOMBRE) {
+                          setSelectedClient(null);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.keyCode === 13) && clientSuggestions.length > 0) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const first = clientSuggestions[0];
+                          setSelectedClient(first);
+                          setClientSearchText(first.NOMBRE || '');
+                          setShowClientDropdown(false);
+                          lInputRef.current?.focus();
+                        }
+                      }}
+                      onFocus={(e) => {
+                        e.target.select();
+                        if (clientSuggestions.length > 0 && !selectedClient) {
+                          setShowClientDropdown(true);
+                        }
+                      }}
+                      onBlur={() => {
+                        setTimeout(() => setShowClientDropdown(false), 150);
+                      }}
+                      placeholder="Escriba 3+ caracteres para buscar cliente..."
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 pr-8 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                    />
+                    {(clientSearchText || selectedClient) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientSearchText('');
+                          setSelectedClient(null);
+                          setClientSuggestions([]);
+                          setShowClientDropdown(false);
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs font-bold"
+                        title="Limpiar cliente"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {showClientDropdown && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl shadow-lg">
+                      {isSearchingClients ? (
+                        <div className="px-3 py-2 text-xs text-slate-500">Buscando clientes...</div>
+                      ) : clientSuggestions.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-slate-500">No se encontraron clientes</div>
+                      ) : (
+                        clientSuggestions.map((c, idx) => (
+                          <button
+                            key={c.CODIGO}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setSelectedClient(c);
+                              setClientSearchText(c.NOMBRE);
+                              setShowClientDropdown(false);
+                              lInputRef.current?.focus();
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors border-b last:border-b-0 border-slate-800 ${idx === 0
+                              ? 'bg-[#CC5200]/20 text-[#CC5200] font-semibold'
+                              : 'text-slate-200 hover:bg-slate-800'
+                              }`}
+                          >
+                            {c.NOMBRE}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+                  {[
+                    { label: 'L*', value: patronL },
+                    { label: 'a*', value: patronA },
+                    { label: 'b*', value: patronB },
+                  ].map((field) => (
+                    <div key={field.label} className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                        {field.label}
+                      </label>
+                      <input
+                        ref={field.label === 'L*' ? lInputRef : undefined}
+                        type="number"
+                        step="0.01"
+                        value={field.value}
+                        onChange={(e) => handleLabChange(field.label, e.target.value)}
+                        onFocus={(e) => e.target.select()}
+                        placeholder="0.00"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="relative my-2">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-800" />
+                  </div>
+                  <div className="relative flex justify-center">
+                    <span className="bg-[#0A0F14] px-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                      O RGB
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {[
+                    { label: 'R', value: patronRed, max: 255, step: '1' },
+                    { label: 'G', value: patronGreen, max: 255, step: '1' },
+                    { label: 'B', value: patronBlue, max: 255, step: '1' },
+                  ].map((field) => (
+                    <div key={field.label} className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                        {field.label}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={field.max}
+                        step={field.step}
+                        value={field.value}
+                        onChange={(e) => handleRgbChange(field.label, e.target.value)}
+                        onFocus={(e) => e.target.select()}
+                        placeholder="0"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Results count selector */}
+                <div className="flex items-center gap-3 pt-1">
+                  <div className="flex items-center gap-2 flex-1">
+                    <Sliders className="h-3.5 w-3.5 text-[#a38105]" />
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resultados:</span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {[5, 10, 20, 50].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setMaxResults(n)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${maxResults === n
+                          ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-500 hover:border-slate-400 dark:hover:border-slate-600'
+                          }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={handleManualSearch}
+                  disabled={(!patronL && !patronA && !patronB && !codeSearch.trim() && !formulaNameSearch.trim() && !loteSearch.trim() && !selectedClient && !clientSearchText.trim()) || loading}
+                  className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || codeSearch.trim() || formulaNameSearch.trim() || loteSearch.trim() || selectedClient || clientSearchText.trim()) && !loading
+                    ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
+                    : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                    }`}
+                >
+                  {loading && manualSearchParams ? (
+                    <>
+                      <div className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                      Buscando coincidencias...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="h-4 w-4" />
+                      Buscar Fórmulas Cercanas
+                    </>
+                  )}
+                </motion.button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {inputMode === 'device' && (
+          <div className="mb-4 rounded-xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between gap-3">
+            {deviceLab ? (
+              <>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-lg border border-slate-700 shrink-0"
+                    style={{ backgroundColor: labToHex(deviceLab.l, deviceLab.a, deviceLab.b) }}
+                  />
+                  <div className="text-xs text-slate-300 truncate">
+                    <span className="font-bold text-white block">Lectura del dispositivo</span>
+                    <span className="text-[11px] text-slate-400">
+                      L: {deviceLab.l.toFixed(1)} · a: {deviceLab.a.toFixed(1)} · b: {deviceLab.b.toFixed(1)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDeviceCapture}
+                    disabled={isMeasuring}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#CC5200] text-white text-[10px] font-bold uppercase tracking-wider hover:bg-[#b54900] transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isMeasuring ? 'animate-spin' : ''}`} />
+                    {isMeasuring ? 'Midiendo...' : 'Medir'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeviceLab(null)}
+                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                    aria-label="Limpiar lectura"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="w-full flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-400">
+                  {isMeasuring ? 'Midiendo color con el dispositivo...' : 'Realiza una lectura con el colorímetro para buscar por ΔE.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDeviceCapture}
+                  disabled={isMeasuring}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#CC5200] text-white text-[10px] font-bold uppercase tracking-wider hover:bg-[#b54900] transition-colors shrink-0 disabled:opacity-50"
+                >
+                  <Scan className="h-3.5 w-3.5" />
+                  {isMeasuring ? 'Midiendo...' : 'Capturar'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Sort Toggle ── */}
         <div className="flex gap-2 mb-6 items-center">

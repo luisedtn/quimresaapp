@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Search, Beaker, Filter, ChevronUp, ClipboardCheck, Tag, Box, Scroll, Keyboard, Scan, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Search, Beaker, Filter, ChevronUp, ClipboardCheck, Tag, Box, Scroll, Keyboard, Scan, RefreshCw, X, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { API_BASE_URL } from '../config';
 import DetalleFormula from '../components/DetalleFormula';
@@ -66,7 +66,9 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     const { isConnected, measure, isMeasuring } = useNixDevice();
 
     const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
+    const [showManualSearch, setShowManualSearch] = useState(false);
     const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
+    const [maxResults, setMaxResults] = useState<number>(10);
 
     // Manual search state (matching ColorMatch)
     const [formulaNameSearch, setFormulaNameSearch] = useState('');
@@ -230,7 +232,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
 
     const handleDeviceCapture = async () => {
         if (!isConnected) {
-            navigate('/colorimetro', { state: { returnTo: '/standard-formulas', autoRead: true } });
+            navigate('/colorimetro', { state: { returnTo: '/libraries', autoRead: true } });
             return;
         }
         const result = await measure();
@@ -256,7 +258,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         setFormulas([]);
         setPage(1);
         setHasMore(true);
-    }, [manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
+    }, [manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab, maxResults]);
 
     useEffect(() => {
         const fetchFormulas = async () => {
@@ -271,7 +273,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
 
                 let url = isLabSearch
                     ? `${API_BASE_URL}/api/formulas-standard?page=1&limit=5000${activeName ? `&q=${encodeURIComponent(activeName)}` : ''}`
-                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=25&q=${encodeURIComponent(activeName)}`;
+                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=${maxResults}&q=${encodeURIComponent(activeName)}`;
                 if (selectedIDMarca) url += `&idmarca=${selectedIDMarca}`;
                 if (selectedIDProducto) url += `&idproducto=${selectedIDProducto}`;
                 if (selectedIDCarta) url += `&idcarta=${selectedIDCarta}`;
@@ -304,13 +306,14 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                             return { ...f, _deltaE: de };
                         })
                         .filter(Boolean)
-                        .sort((a: any, b: any) => a._deltaE - b._deltaE);
+                        .sort((a: any, b: any) => a._deltaE - b._deltaE)
+                        .slice(0, maxResults);
                     setFormulas(scored);
                     setHasMore(false);
                 } else {
                     if (page === 1) setFormulas(data);
                     else setFormulas(prev => [...prev, ...data]);
-                    setHasMore(data.length === 25);
+                    setHasMore(data.length === maxResults);
                 }
             } catch (err) {
                 console.error("Error fetching standard formulas:", err);
@@ -321,7 +324,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         };
 
         fetchFormulas();
-    }, [page, manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab]);
+    }, [page, manualSearchParams, selectedIDMarca, selectedIDProducto, selectedIDCarta, inputMode, deviceLab, maxResults]);
 
     const handleFormulaClick = (f: any) => {
         // Standard formulas usually use different field names in DB than Personal ones
@@ -380,8 +383,15 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 <div className="flex gap-2 mb-3">
                     <button
                         type="button"
-                        onClick={() => setInputMode('manual')}
-                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual'
+                        onClick={() => {
+                            if (inputMode === 'manual') {
+                                setShowManualSearch((prev) => !prev);
+                            } else {
+                                setInputMode('manual');
+                                setShowManualSearch(true);
+                            }
+                        }}
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual' && showManualSearch
                             ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-600'
                             }`}
@@ -393,6 +403,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                         type="button"
                         onClick={() => {
                             setInputMode('device');
+                            setShowManualSearch(false);
                             handleDeviceCapture();
                         }}
                         className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'device'
@@ -405,9 +416,16 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                     </button>
                 </div>
 
-                {/* Manual Search Form (matching ColorMatch) */}
-                {inputMode === 'manual' ? (
-                    <div className="mb-4 space-y-3 bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
+                {/* Manual Search Form (toggleable, matching ColorMatch) */}
+                <AnimatePresence>
+                    {inputMode === 'manual' && showManualSearch && (
+                        <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            className="overflow-hidden mb-4"
+                        >
+                            <div className="space-y-3 bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
                         <div className="flex flex-col gap-1">
                             <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
                                 Nombre de Fórmula
@@ -420,100 +438,13 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter' || e.keyCode === 13) {
                                         e.preventDefault();
-                                        clientInputRef.current?.focus();
+                                        lInputRef.current?.focus();
                                     }
                                 }}
                                 onFocus={(e) => e.target.select()}
                                 placeholder="Ej: Rojo Carmín..."
-                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
                             />
-                        </div>
-
-                        <div className="flex flex-col gap-1 relative">
-                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
-                                Cliente
-                            </label>
-                            <div className="relative">
-                                <input
-                                    ref={clientInputRef}
-                                    type="text"
-                                    enterKeyHint="done"
-                                    value={clientSearchText}
-                                    onChange={(e) => {
-                                        setClientSearchText(e.target.value);
-                                        if (selectedClient && e.target.value !== selectedClient.NOMBRE) {
-                                            setSelectedClient(null);
-                                        }
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if ((e.key === 'Enter' || e.keyCode === 13) && clientSuggestions.length > 0) {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            const first = clientSuggestions[0];
-                                            setSelectedClient(first);
-                                            setClientSearchText(first.NOMBRE || '');
-                                            setShowClientDropdown(false);
-                                            lInputRef.current?.focus();
-                                        }
-                                    }}
-                                    onFocus={(e) => {
-                                        e.target.select();
-                                        if (clientSuggestions.length > 0 && !selectedClient) {
-                                            setShowClientDropdown(true);
-                                        }
-                                    }}
-                                    onBlur={() => {
-                                        setTimeout(() => setShowClientDropdown(false), 150);
-                                    }}
-                                    placeholder="Escriba 3+ caracteres para buscar cliente..."
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 pr-8 text-sm text-white outline-none transition-all focus:border-[#CC5200]/50"
-                                />
-                                {(clientSearchText || selectedClient) && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setClientSearchText('');
-                                            setSelectedClient(null);
-                                            setClientSuggestions([]);
-                                            setShowClientDropdown(false);
-                                        }}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs font-bold"
-                                        title="Limpiar cliente"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                            </div>
-
-                            {showClientDropdown && (
-                                <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl shadow-lg">
-                                    {isSearchingClients ? (
-                                        <div className="px-3 py-2 text-xs text-slate-500">Buscando clientes...</div>
-                                    ) : clientSuggestions.length === 0 ? (
-                                        <div className="px-3 py-2 text-xs text-slate-500">No se encontraron clientes</div>
-                                    ) : (
-                                        clientSuggestions.map((c, idx) => (
-                                            <button
-                                                key={c.CODIGO}
-                                                type="button"
-                                                onMouseDown={(e) => {
-                                                    e.preventDefault();
-                                                    setSelectedClient(c);
-                                                    setClientSearchText(c.NOMBRE);
-                                                    setShowClientDropdown(false);
-                                                    lInputRef.current?.focus();
-                                                }}
-                                                className={`w-full text-left px-3 py-2 text-xs transition-colors border-b last:border-b-0 border-slate-800 ${idx === 0
-                                                    ? 'bg-[#CC5200]/20 text-[#CC5200] font-semibold'
-                                                    : 'text-slate-200 hover:bg-slate-800'
-                                                    }`}
-                                            >
-                                                {c.NOMBRE}
-                                            </button>
-                                        ))
-                                    )}
-                                </div>
-                            )}
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
@@ -534,7 +465,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                         onChange={(e) => handleLabChange(field.label, e.target.value)}
                                         onFocus={(e) => e.target.select()}
                                         placeholder="0.00"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
                                     />
                                 </div>
                             ))}
@@ -570,18 +501,41 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                         onChange={(e) => handleRgbChange(field.label, e.target.value)}
                                         onFocus={(e) => e.target.select()}
                                         placeholder="0"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-white outline-none transition-all focus:border-[#CC5200]/50"
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
                                     />
                                 </div>
                             ))}
+                        </div>
+
+                        {/* Results count selector */}
+                        <div className="flex items-center gap-3 pt-1">
+                            <div className="flex items-center gap-2 flex-1">
+                                <Sliders className="h-3.5 w-3.5 text-[#a38105]" />
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resultados:</span>
+                            </div>
+                            <div className="flex gap-1.5">
+                                {[5, 10, 20, 50].map((n) => (
+                                    <button
+                                        key={n}
+                                        type="button"
+                                        onClick={() => setMaxResults(n)}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${maxResults === n
+                                            ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+                                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-500 hover:border-slate-400 dark:hover:border-slate-600'
+                                            }`}
+                                    >
+                                        {n}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
                         <motion.button
                             type="button"
                             whileTap={{ scale: 0.97 }}
                             onClick={handleManualSearch}
-                            disabled={(!patronL && !patronA && !patronB && !formulaNameSearch.trim() && !selectedClient) || loading}
-                            className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || formulaNameSearch.trim() || selectedClient) && !loading
+                            disabled={(!patronL && !patronA && !patronB && !formulaNameSearch.trim()) || loading}
+                            className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || formulaNameSearch.trim()) && !loading
                                 ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
                                 : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
                                 }`}
@@ -598,8 +552,12 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                 </>
                             )}
                         </motion.button>
-                    </div>
-                ) : (
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+
+                {inputMode === 'device' && (
                     <div className="mb-4 rounded-xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between gap-3">
                         {deviceLab ? (
                             <>

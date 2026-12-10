@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Scan, RefreshCcw, Check, RotateCcw, Bluetooth } from 'lucide-react';
 import { useNixDevice } from '../hooks/useNixDevice';
@@ -51,6 +51,14 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
 
   const [localMeasurements, setLocalMeasurements] = useState<any[]>([]);
   const [isCapturing, setIsCapturing] = useState(false);
+  const individualListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (localMeasurements.length > 0 && individualListRef.current) {
+      individualListRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      individualListRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [localMeasurements.length]);
 
   // Clean device measurements on open
   useEffect(() => {
@@ -76,26 +84,52 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
     }
   }, [measurements.length]);
 
-  const target = settings.measurementTrigger === 'manual' ? settings.multiPointAveraging : 1;
+  const target = settings.multiPointAveraging;
   const captured = localMeasurements.length;
   const isComplete = captured >= target;
 
-  const averageResult = useMemo<EscaneoQCResult | null>(() => {
+  const averageMeasurement = useMemo(() => {
     if (localMeasurements.length === 0) return null;
     const n = localMeasurements.length;
-    const avgL = localMeasurements.reduce((s, m) => s + m.color.L, 0) / n;
-    const avgA = localMeasurements.reduce((s, m) => s + m.color.a, 0) / n;
-    const avgB = localMeasurements.reduce((s, m) => s + m.color.b, 0) / n;
-    // Use hex from the most recent single measure (or compute from LAB average)
-    const hex = n === 1 ? (localMeasurements[0].color.hex ?? labToHex(avgL, avgA, avgB)) : labToHex(avgL, avgA, avgB);
+    const avg = (fn: (m: any) => number) => localMeasurements.reduce((s, m) => s + (fn(m) || 0), 0) / n;
+    const L = avg(m => m.color.L);
+    const a = avg(m => m.color.a);
+    const b = avg(m => m.color.b);
+    const hex = n === 1 ? (localMeasurements[0].color.hex ?? labToHex(L, a, b)) : labToHex(L, a, b);
     return {
-      l: avgL,
-      a: avgA,
-      b: avgB,
+      L,
+      a,
+      b,
+      R: Math.round(avg(m => m.color.R)),
+      G: Math.round(avg(m => m.color.G)),
+      B: Math.round(avg(m => m.color.B)),
+      C: avg(m => m.color.C),
+      H: avg(m => m.color.H),
+      X: avg(m => m.color.X),
+      Y: avg(m => m.color.Y),
+      Z: avg(m => m.color.Z),
+      cmyk: {
+        C: avg(m => m.color.cmyk?.C),
+        M: avg(m => m.color.cmyk?.M),
+        Y: avg(m => m.color.cmyk?.Y),
+        K: avg(m => m.color.cmyk?.K),
+      },
+      LRV: avg(m => Number(m.color.LRV)).toFixed(1),
+      Density: avg(m => Number(m.color.Density)).toFixed(2),
       hex,
+    };
+  }, [localMeasurements]);
+
+  const averageResult = useMemo<EscaneoQCResult | null>(() => {
+    if (!averageMeasurement) return null;
+    return {
+      l: averageMeasurement.L,
+      a: averageMeasurement.a,
+      b: averageMeasurement.b,
+      hex: averageMeasurement.hex,
       name: mode === 'standard' ? 'Patrón (Promedio)' : 'Muestra (Promedio)',
     };
-  }, [localMeasurements, mode]);
+  }, [averageMeasurement, mode]);
 
   const handleCapture = async () => {
     if (!isConnected) {
@@ -253,41 +287,39 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
           )}
 
           {/* Progress Section */}
-          {settings.measurementTrigger === 'manual' && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                  Progreso de lecturas
-                </span>
-                <span className="text-[11px] font-extrabold text-slate-800 dark:text-white tabular-nums">
-                  {captured} / {target}
-                </span>
-              </div>
-              {/* Progress Bar */}
-              <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <motion.div
-                  className="h-full rounded-full bg-[#CC5200]"
-                  initial={{ width: '0%' }}
-                  animate={{ width: `${progressPct}%` }}
-                  transition={{ duration: 0.4, ease: 'easeOut' }}
-                />
-              </div>
-              {/* Dots indicator */}
-              <div className="flex gap-1.5 mt-1">
-                {Array.from({ length: target }).map((_, i) => (
-                  <div
-                    key={i}
-                    className={`flex-1 h-1 rounded-full transition-all duration-300 ${
-                      i < captured ? 'bg-[#CC5200]' : 'bg-slate-200 dark:bg-slate-700'
-                    }`}
-                  />
-                ))}
-              </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                Progreso de lecturas (Promedio Multipunto)
+              </span>
+              <span className="text-[11px] font-extrabold text-slate-800 dark:text-white tabular-nums">
+                {captured} / {target}
+              </span>
             </div>
-          )}
+            {/* Progress Bar */}
+            <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <motion.div
+                className="h-full rounded-full bg-[#CC5200]"
+                initial={{ width: '0%' }}
+                animate={{ width: `${progressPct}%` }}
+                transition={{ duration: 0.4, ease: 'easeOut' }}
+              />
+            </div>
+            {/* Dots indicator */}
+            <div className="flex gap-1.5 mt-1">
+              {Array.from({ length: target }).map((_, i) => (
+                <div
+                  key={i}
+                  className={`flex-1 h-1 rounded-full transition-all duration-300 ${
+                    i < captured ? 'bg-[#CC5200]' : 'bg-slate-200 dark:bg-slate-700'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
 
-          {/* LAB Average Result */}
-          {averageResult && (
+          {/* Average Result */}
+          {averageResult && averageMeasurement && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -298,47 +330,132 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
                   {captured > 1 ? `Promedio (${captured} lecturas)` : 'Lectura'}
                 </span>
               </div>
-              <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-700">
-                {[
-                  { label: 'L*', value: fmt(averageResult.l), color: 'text-amber-600 dark:text-[#d4af37]' },
-                  { label: 'a*', value: fmt(averageResult.a), color: 'text-red-600 dark:text-red-400' },
-                  { label: 'b*', value: fmt(averageResult.b), color: 'text-blue-600 dark:text-blue-400' },
-                ].map(({ label, value, color }) => (
-                  <div key={label} className="flex flex-col items-center py-3 gap-0.5">
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${color}`}>{label}</span>
-                    <span className="text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums">{value}</span>
+              {settings.displayColorFields.includes('CIELAB') && (
+                <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-700 border-b border-slate-200 dark:border-slate-700 last:border-b-0">
+                  {[
+                    { label: 'L*', value: fmt(averageMeasurement.L), color: 'text-amber-600 dark:text-[#d4af37]' },
+                    { label: 'a*', value: fmt(averageMeasurement.a), color: 'text-red-600 dark:text-red-400' },
+                    { label: 'b*', value: fmt(averageMeasurement.b), color: 'text-blue-600 dark:text-blue-400' },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} className="flex flex-col items-center py-3 gap-0.5">
+                      <span className={`text-[10px] font-black uppercase tracking-widest ${color}`}>{label}</span>
+                      <span className="text-base font-mono font-bold text-slate-800 dark:text-white tabular-nums">{value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                {settings.displayColorFields.includes('sRGB') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">sRGB</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {averageMeasurement.R}, {averageMeasurement.G}, {averageMeasurement.B}
+                    </span>
                   </div>
-                ))}
+                )}
+                {settings.displayColorFields.includes('LCH(ab)') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">LCH(ab)</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {fmt(averageMeasurement.L)}, {fmt(averageMeasurement.C)}, {fmt(averageMeasurement.H)}°
+                    </span>
+                  </div>
+                )}
+                {settings.displayColorFields.includes('HTX') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">HEX</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white uppercase">
+                      {averageMeasurement.hex}
+                    </span>
+                  </div>
+                )}
+                {settings.displayColorFields.includes('CIEXYZ') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">CIEXYZ</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {fmt(averageMeasurement.X)}, {fmt(averageMeasurement.Y)}, {fmt(averageMeasurement.Z)}
+                    </span>
+                  </div>
+                )}
+                {settings.displayColorFields.includes('CMYK') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">CMYK</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {fmt(averageMeasurement.cmyk.C)}%, {fmt(averageMeasurement.cmyk.M)}%, {fmt(averageMeasurement.cmyk.Y)}%, {fmt(averageMeasurement.cmyk.K)}%
+                    </span>
+                  </div>
+                )}
+                {settings.displayColorFields.includes('LRV') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">LRV</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {averageMeasurement.LRV}
+                    </span>
+                  </div>
+                )}
+                {settings.displayColorFields.includes('Density') && (
+                  <div className="px-4 py-2 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Density</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {averageMeasurement.Density}
+                    </span>
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
 
-          {/* Individual measurements list (manual mode) */}
-          {settings.measurementTrigger === 'manual' && localMeasurements.length > 0 && (
+          {/* Individual measurements list */}
+          {localMeasurements.length > 0 && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
               <div className="px-4 py-2 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300">Lecturas individuales</span>
               </div>
-              {localMeasurements.map((m, idx) => (
-                <div
-                  key={m.timestamp}
-                  className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 last:border-0"
-                >
+              <div ref={individualListRef} className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {localMeasurements.map((m, idx) => (
+                  <div
+                    key={m.timestamp}
+                    className="flex items-center gap-3 px-4 py-2.5"
+                  >
                   <div
                     className="w-8 h-8 rounded-lg flex-shrink-0 border border-slate-200 dark:border-slate-700 shadow-sm"
                     style={{ backgroundColor: m.color.hex }}
                   />
                   <div className="flex-1 min-w-0">
                     <p className="text-[9px] font-bold text-[#CC5200] uppercase tracking-widest">Medida #{localMeasurements.length - idx}</p>
-                    <p className="font-mono text-xs text-slate-700 dark:text-slate-300 tracking-tight">
-                      L*{fmt(m.color.L)} &nbsp;a*{fmt(m.color.a)} &nbsp;b*{fmt(m.color.b)}
-                    </p>
+                    <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 font-mono flex-wrap mt-0.5">
+                      {settings.displayColorFields.includes('HTX') && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-bold uppercase tracking-wider" style={{ color: m.color.hex }}>{m.color.hex}</span>
+                      )}
+                      {settings.displayColorFields.includes('CIELAB') && (
+                        <span>L*{fmt(m.color.L)} a*{fmt(m.color.a)} b*{fmt(m.color.b)}</span>
+                      )}
+                      {settings.displayColorFields.includes('sRGB') && (
+                        <span>RGB {m.color.R},{m.color.G},{m.color.B}</span>
+                      )}
+                      {settings.displayColorFields.includes('LCH(ab)') && (
+                        <span>LCH {fmt(m.color.L)},{fmt(m.color.C)},{fmt(m.color.H)}°</span>
+                      )}
+                      {settings.displayColorFields.includes('CIEXYZ') && (
+                        <span>XYZ {fmt(m.color.X)},{fmt(m.color.Y)},{fmt(m.color.Z)}</span>
+                      )}
+                      {settings.displayColorFields.includes('CMYK') && (
+                        <span>CMYK {fmt(m.color.cmyk.C)}%,{fmt(m.color.cmyk.M)}%,{fmt(m.color.cmyk.Y)}%,{fmt(m.color.cmyk.K)}%</span>
+                      )}
+                      {settings.displayColorFields.includes('LRV') && (
+                        <span>LRV {m.color.LRV}</span>
+                      )}
+                      {settings.displayColorFields.includes('Density') && (
+                        <span>Dens {m.color.Density}</span>
+                      )}
+                    </div>
                   </div>
                   <span className="text-[9px] font-mono text-slate-400 dark:text-slate-500">
                     {new Date(m.timestamp).toLocaleTimeString()}
                   </span>
                 </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
 
@@ -375,7 +492,7 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
                 )}
                 {isMeasuring || isCapturing
                   ? 'Capturando...'
-                  : settings.measurementTrigger === 'manual'
+                  : target > 1
                     ? `Medida ${Math.min(captured + 1, target)} / ${target}`
                     : `Escanear ${modeLabel}`
                 }
@@ -400,7 +517,7 @@ export default function EscaneoQC({ mode, onClose, onConfirm, currentStandard, c
           <p className="text-center text-[10px] text-slate-400 dark:text-slate-500 font-medium">
             {isComplete
               ? 'Confirma para cargar los valores promediados en el Control de Calidad'
-              : settings.measurementTrigger === 'manual'
+              : target > 1
                 ? `Captura ${target} medida${target !== 1 ? 's' : ''} para calcular el promedio`
                 : `Presiona Escanear para capturar el ${modeLabel}`
             }

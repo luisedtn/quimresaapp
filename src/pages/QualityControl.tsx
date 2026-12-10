@@ -750,7 +750,7 @@ export default function QualityControl() {
   };
 
   const handleExitQC = () => {
-    if (returnPath) {
+    if (returnPath && returnPath !== '/quality-control') {
       navigate(returnPath, returnState ? { state: returnState } : undefined);
     } else {
       navigate(-1);
