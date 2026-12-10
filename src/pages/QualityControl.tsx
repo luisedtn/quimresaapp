@@ -626,7 +626,7 @@ export default function QualityControl() {
         sampleFromQC: state.sampleFromQC
       });
 
-      if (state.returnTo) {
+      if (state.returnTo && state.returnTo !== '/quality-control') {
         setReturnPath(state.returnTo);
       }
       if (state.returnToDetail) {
