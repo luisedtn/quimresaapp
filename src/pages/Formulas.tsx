@@ -384,6 +384,13 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         }
 
         if (isLabSearch && activeLab) {
+          console.log('[FORMULAS LAB SEARCH] Inicio de cálculo', {
+            patron: activeLab,
+            totalRecibidas: validData.length,
+            maxResults,
+          });
+
+          const excluded: any[] = [];
           const scored = validData
             .map((f: any) => {
               const pickLabVal = (primary: any, fallback: any) =>
@@ -393,21 +400,49 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
               const fl = pickLabVal(f.L, f.LO);
               const fa = pickLabVal(f.A, f.AO);
               const fb = pickLabVal(f.B, f.BO);
-              if (fl === undefined || fl === null || fl === '') return null;
+              if (fl === undefined || fl === null || fl === '') {
+                excluded.push({
+                  id: f.ID ?? f.IDFORMULA,
+                  nombre: f.NOMBREFORMULA,
+                  L: f.L,
+                  LO: f.LO,
+                  motivo: 'Sin valor L/LO válido',
+                });
+                return null;
+              }
+              const numL = parseFloat(String(fl));
+              const numA = parseFloat(String(fa ?? 0));
+              const numB = parseFloat(String(fb ?? 0));
               const de = deltaE2000(
                 activeLab.l,
                 activeLab.a,
                 activeLab.b,
-                parseFloat(String(fl)),
-                parseFloat(String(fa ?? 0)),
-                parseFloat(String(fb ?? 0))
+                numL,
+                numA,
+                numB
               );
-              return { ...f, _deltaE: de };
+              return { ...f, _deltaE: de, _usedLab: { l: numL, a: numA, b: numB } };
             })
             .filter(Boolean)
-            .sort((a: any, b: any) => a._deltaE - b._deltaE)
-            .slice(0, maxResults);
-          setFormulas(scored);
+            .sort((a: any, b: any) => a._deltaE - b._deltaE);
+
+          const topResults = scored.slice(0, maxResults);
+
+          console.log(`[FORMULAS LAB SEARCH] Excluidas: ${excluded.length}`, excluded.slice(0, 20));
+          console.log(
+            `[FORMULAS LAB SEARCH] Incluidas (top ${topResults.length} de ${scored.length}):`,
+            topResults.map((f: any) => ({
+              id: f.ID ?? f.IDFORMULA,
+              nombre: f.NOMBREFORMULA,
+              lote: f.LOTE,
+              LAB_formula: { L: f.L, A: f.A, B: f.B },
+              LO_AO_BO: { LO: f.LO, AO: f.AO, BO: f.BO },
+              usadoParaCalculo: f._usedLab,
+              deltaE2000: Number(f._deltaE.toFixed(4)),
+            }))
+          );
+
+          setFormulas(topResults);
           setHasMore(false);
         } else if (hasTextFilters) {
           setFormulas(validData.slice(0, maxResults));
@@ -1087,6 +1122,12 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
                               </span>
                             )}
                           </div>
+                          {(formula.NOMBRECLI || formula.CLIENTE) && (
+                            <div className="formula-card__client mt-1">
+                              <User className="h-3 w-3 shrink-0" />
+                              <span>{formula.NOMBRECLI || formula.CLIENTE}</span>
+                            </div>
+                          )}
                         </div>
 
                         {/* Date + Base badge (right) */}
@@ -1105,48 +1146,50 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
                         </div>
                       </div>
 
-                      {/* Row 2: Client name */}
-                      {formula.NOMBRECLI && (
-                        <div className="formula-card__client">
-                          <User className="h-3 w-3 shrink-0" />
-                          <span>{formula.NOMBRECLI}</span>
-                        </div>
-                      )}
-
                       {/* Row 3: Delta Values + Quality Control */}
                       <div className="flex items-center gap-3 mt-3">
                         {/* Delta LAB values + Delta E - compact inline */}
                         <div className="formula-card__lab-row">
                           {(() => {
-                            const dL = formula.DELTAL != null && formula.DELTAL !== ''
-                              ? parseFloat(formula.DELTAL)
-                              : (parseFloat(formula.L || '0') - parseFloat(formula.LO || '0'));
-                            const dA = formula.DELTAA != null && formula.DELTAA !== ''
-                              ? parseFloat(formula.DELTAA)
-                              : (parseFloat(formula.A || '0') - parseFloat(formula.AO || '0'));
-                            const dB = formula.DELTAB != null && formula.DELTAB !== ''
-                              ? parseFloat(formula.DELTAB)
-                              : (parseFloat(formula.B || '0') - parseFloat(formula.BO || '0'));
-                            const dE = formula.DELTA != null && formula.DELTA !== ''
-                              ? parseFloat(formula.DELTA)
-                              : null;
-                            const fmtDelta = (v: number) => (v >= 0 ? '+' : '') + v.toFixed(2);
+                            const hasLabSearchValues = Boolean(formula._usedLab && typeof formula._deltaE === 'number');
+                            const dL = hasLabSearchValues
+                              ? formula._usedLab.l
+                              : (formula.DELTAL != null && formula.DELTAL !== ''
+                                ? parseFloat(formula.DELTAL)
+                                : (parseFloat(formula.L || '0') - parseFloat(formula.LO || '0')));
+                            const dA = hasLabSearchValues
+                              ? formula._usedLab.a
+                              : (formula.DELTAA != null && formula.DELTAA !== ''
+                                ? parseFloat(formula.DELTAA)
+                                : (parseFloat(formula.A || '0') - parseFloat(formula.AO || '0')));
+                            const dB = hasLabSearchValues
+                              ? formula._usedLab.b
+                              : (formula.DELTAB != null && formula.DELTAB !== ''
+                                ? parseFloat(formula.DELTAB)
+                                : (parseFloat(formula.B || '0') - parseFloat(formula.BO || '0')));
+                            const dE = hasLabSearchValues
+                              ? formula._deltaE
+                              : (formula.DELTA != null && formula.DELTA !== ''
+                                ? parseFloat(formula.DELTA)
+                                : null);
+                            const fmtDelta = (v: number) =>
+                              hasLabSearchValues ? v.toFixed(2) : ((v >= 0 ? '+' : '') + v.toFixed(2));
                             const deltaColor = (v: number) =>
                               Math.abs(v) < 0.5 ? 'text-emerald-400' : Math.abs(v) < 1.5 ? 'text-yellow-400' : 'text-red-400';
                             return (
                               <>
                                 <div className="formula-card__lab-item">
-                                  <span className="formula-card__lab-label">ΔL</span>
+                                  <span className="formula-card__lab-label">{hasLabSearchValues ? 'L' : 'ΔL'}</span>
                                   <span className={`formula-card__lab-value font-mono ${deltaColor(dL)}`}>{fmtDelta(dL)}</span>
                                 </div>
                                 <div className="formula-card__lab-divider" />
                                 <div className="formula-card__lab-item">
-                                  <span className="formula-card__lab-label">Δa</span>
+                                  <span className="formula-card__lab-label">{hasLabSearchValues ? 'a' : 'Δa'}</span>
                                   <span className={`formula-card__lab-value font-mono ${deltaColor(dA)}`}>{fmtDelta(dA)}</span>
                                 </div>
                                 <div className="formula-card__lab-divider" />
                                 <div className="formula-card__lab-item">
-                                  <span className="formula-card__lab-label">Δb</span>
+                                  <span className="formula-card__lab-label">{hasLabSearchValues ? 'b' : 'Δb'}</span>
                                   <span className={`formula-card__lab-value font-mono ${deltaColor(dB)}`}>{fmtDelta(dB)}</span>
                                 </div>
                                 {dE !== null && (

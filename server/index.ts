@@ -686,6 +686,33 @@ app.get('/api/formulas', authenticateToken, async (req: Request, res: Response):
             formulas = await prisma.$queryRawUnsafe(sql, ...params);
         }
 
+        // Enriquecer NOMBRECLI desde tabla clientes si falta en formpersonales
+        const missingClientIds = Array.from(
+            new Set(
+                formulas
+                    .filter((f: any) => (!f.NOMBRECLI || String(f.NOMBRECLI).trim() === '') && f.IDCLIENTE != null)
+                    .map((f: any) => Number(f.IDCLIENTE))
+                    .filter((id: number) => !isNaN(id))
+            )
+        );
+
+        if (missingClientIds.length > 0) {
+            const clientes = await prisma.cliente.findMany({
+                where: { CODIGO: { in: missingClientIds } },
+                select: { CODIGO: true, NOMBRE: true }
+            });
+            const clienteMap = new Map(clientes.map((c: any) => [c.CODIGO, c.NOMBRE]));
+            formulas = formulas.map((f: any) => {
+                if ((!f.NOMBRECLI || String(f.NOMBRECLI).trim() === '') && f.IDCLIENTE != null) {
+                    const nombre = clienteMap.get(Number(f.IDCLIENTE));
+                    if (nombre) {
+                        return { ...f, NOMBRECLI: nombre };
+                    }
+                }
+                return f;
+            });
+        }
+
         console.log(`[BACKEND] /api/formulas | sortBy=${sortBy} | registros devueltos=${formulas.length} | page=${page}`, JSON.stringify(formulas, null, 2));
         res.json(formulas);
     } catch (error) {
