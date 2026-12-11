@@ -274,52 +274,59 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : '';
                 const isLabSearch = activeLab !== null;
 
-                let url = isLabSearch
-                    ? `${API_BASE_URL}/api/formulas-standard?page=1&limit=5000${activeName ? `&q=${encodeURIComponent(activeName)}` : ''}`
-                    : `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=${maxResults}&q=${encodeURIComponent(activeName)}`;
-                if (selectedIDMarca) url += `&idmarca=${selectedIDMarca}`;
-                if (selectedIDProducto) url += `&idproducto=${selectedIDProducto}`;
-                if (selectedIDCarta) url += `&idcarta=${selectedIDCarta}`;
-
-                const response = await fetch(url, {
-                    headers: { Authorization: `Bearer ${token}` }
-                });
-
-                if (response.status === 401 || response.status === 403) {
-                    onLogout();
-                    return;
-                }
-
-                const data = await response.json();
-                console.log('[StandardFormulas] Búsqueda ejecutada:', {
-                    inputMode,
-                    activeLab,
-                    url,
-                    totalRecibidos: Array.isArray(data) ? data.length : 0,
-                });
                 if (isLabSearch && activeLab) {
-                    const scored = data
-                        .map((f: any) => {
-                            const fl = f.L !== undefined && f.L !== null ? f.L : f.l;
-                            const fa = f.A !== undefined && f.A !== null ? f.A : f.a;
-                            const fb = f.B !== undefined && f.B !== null ? f.B : f.b;
-                            if (fl === undefined || fl === null || fl === '') return null;
-                            const de = deltaE2000(
-                                activeLab.l,
-                                activeLab.a,
-                                activeLab.b,
-                                parseFloat(String(fl)),
-                                parseFloat(String(fa ?? 0)),
-                                parseFloat(String(fb ?? 0))
-                            );
-                            return { ...f, _deltaE: de };
+                    const hasFilters = Boolean(selectedIDMarca || selectedIDProducto || selectedIDCarta || activeName);
+                    const res = await fetch(`${API_BASE_URL}/api/color-match`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify({
+                            l: activeLab.l,
+                            a: activeLab.a,
+                            b: activeLab.b,
+                            ...(activeName ? { formulaName: activeName } : {}),
+                            limit: hasFilters ? 200 : maxResults * 2,
+                        }),
+                    });
+
+                    if (res.status === 401 || res.status === 403) {
+                        onLogout();
+                        return;
+                    }
+
+                    const data = await res.json();
+                    const scored = (Array.isArray(data) ? data : [])
+                        .filter((d: any) => d.source !== 'personal' && d.formula)
+                        .map((d: any) => ({ ...d.formula, _deltaE: d.deltaE }))
+                        .filter((f: any) => {
+                            if (selectedIDMarca && String(f.IDMARCA) !== String(selectedIDMarca)) return false;
+                            if (selectedIDProducto && String(f.IDPRODUCTO) !== String(selectedIDProducto)) return false;
+                            if (selectedIDCarta && String(f.IDCARTA) !== String(selectedIDCarta)) return false;
+                            return true;
                         })
-                        .filter(Boolean)
                         .sort((a: any, b: any) => a._deltaE - b._deltaE)
                         .slice(0, maxResults);
+
                     setFormulas(scored);
                     setHasMore(false);
                 } else {
+                    let url = `${API_BASE_URL}/api/formulas-standard?page=${page}&limit=${maxResults}&q=${encodeURIComponent(activeName)}`;
+                    if (selectedIDMarca) url += `&idmarca=${selectedIDMarca}`;
+                    if (selectedIDProducto) url += `&idproducto=${selectedIDProducto}`;
+                    if (selectedIDCarta) url += `&idcarta=${selectedIDCarta}`;
+
+                    const response = await fetch(url, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+
+                    if (response.status === 401 || response.status === 403) {
+                        onLogout();
+                        return;
+                    }
+
+                    const data = await response.json();
                     if (page === 1) setFormulas(data);
                     else setFormulas(prev => [...prev, ...data]);
                     setHasMore(data.length === maxResults);

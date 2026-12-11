@@ -78,23 +78,37 @@ interface FormulasProps {
   onLogout: () => void;
 }
 
+const FORMULAS_STATE_KEY = 'formulas_view_state';
+
+function loadSavedFormulasState() {
+  try {
+    const raw = sessionStorage.getItem(FORMULAS_STATE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export default function Formulas({ email, onLogout }: FormulasProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isConnected, measure, isMeasuring } = useNixDevice();
   const [showEscaneoModal, setShowEscaneoModal] = useState(false);
 
-  const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
-  const [showManualSearch, setShowManualSearch] = useState(false);
-  const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
-  const [maxResults, setMaxResults] = useState<number>(10);
+  const savedState = useRef(loadSavedFormulasState()).current;
+
+  const [inputMode, setInputMode] = useState<'manual' | 'device'>(savedState?.inputMode ?? 'manual');
+  const [showManualSearch, setShowManualSearch] = useState<boolean>(savedState?.showManualSearch ?? false);
+  const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(savedState?.deviceLab ?? null);
+  const [maxResults, setMaxResults] = useState<number>(savedState?.maxResults ?? 10);
 
   // Manual search state
-  const [codeSearch, setCodeSearch] = useState('');
-  const [formulaNameSearch, setFormulaNameSearch] = useState('');
-  const [loteSearch, setLoteSearch] = useState('');
-  const [clientSearchText, setClientSearchText] = useState('');
-  const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(null);
+  const [codeSearch, setCodeSearch] = useState<string>(savedState?.codeSearch ?? '');
+  const [formulaNameSearch, setFormulaNameSearch] = useState<string>(savedState?.formulaNameSearch ?? '');
+  const [loteSearch, setLoteSearch] = useState<string>(savedState?.loteSearch ?? '');
+  const [clientSearchText, setClientSearchText] = useState<string>(savedState?.clientSearchText ?? '');
+  const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(savedState?.selectedClient ?? null);
   const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
   const [showClientDropdown, setShowClientDropdown] = useState(false);
   const [isSearchingClients, setIsSearchingClients] = useState(false);
@@ -103,25 +117,25 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
   const clientInputRef = useRef<HTMLInputElement>(null);
   const lInputRef = useRef<HTMLInputElement>(null);
 
-  const [patronL, setPatronL] = useState('');
-  const [patronA, setPatronA] = useState('');
-  const [patronB, setPatronB] = useState('');
-  const [patronRed, setPatronRed] = useState('');
-  const [patronGreen, setPatronGreen] = useState('');
-  const [patronBlue, setPatronBlue] = useState('');
-  const labRef = useRef({ l: '', a: '', b: '' });
-  const rgbRef = useRef({ r: '', g: '', b: '' });
+  const [patronL, setPatronL] = useState<string>(savedState?.patronL ?? '');
+  const [patronA, setPatronA] = useState<string>(savedState?.patronA ?? '');
+  const [patronB, setPatronB] = useState<string>(savedState?.patronB ?? '');
+  const [patronRed, setPatronRed] = useState<string>(savedState?.patronRed ?? '');
+  const [patronGreen, setPatronGreen] = useState<string>(savedState?.patronGreen ?? '');
+  const [patronBlue, setPatronBlue] = useState<string>(savedState?.patronBlue ?? '');
+  const labRef = useRef({ l: savedState?.patronL ?? '', a: savedState?.patronA ?? '', b: savedState?.patronB ?? '' });
+  const rgbRef = useRef({ r: savedState?.patronRed ?? '', g: savedState?.patronGreen ?? '', b: savedState?.patronBlue ?? '' });
   const [manualSearchParams, setManualSearchParams] = useState<{
     code: string;
     name: string;
     lote: string;
     clientName: string;
     lab: { l: number; a: number; b: number } | null;
-  } | null>(null);
+  } | null>(savedState?.manualSearchParams ?? null);
 
   const [formulas, setFormulas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState<'FECHA' | 'NOMBREFORMULA'>('FECHA');
+  const [sortBy, setSortBy] = useState<'FECHA' | 'NOMBREFORMULA'>(savedState?.sortBy ?? 'FECHA');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -130,6 +144,51 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
   const [showDetail, setShowDetail] = useState(false);
   const [detailInitialTab, setDetailInitialTab] = useState<'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad'>('mezcla');
   const [reloadTrigger, setReloadTrigger] = useState(0);
+
+  // Persistir estado de búsqueda y tabs para restaurar al volver de QC u otras vistas
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(FORMULAS_STATE_KEY, JSON.stringify({
+        inputMode,
+        showManualSearch,
+        deviceLab,
+        maxResults,
+        codeSearch,
+        formulaNameSearch,
+        loteSearch,
+        clientSearchText,
+        selectedClient,
+        patronL,
+        patronA,
+        patronB,
+        patronRed,
+        patronGreen,
+        patronBlue,
+        manualSearchParams,
+        sortBy,
+      }));
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }, [
+    inputMode,
+    showManualSearch,
+    deviceLab,
+    maxResults,
+    codeSearch,
+    formulaNameSearch,
+    loteSearch,
+    clientSearchText,
+    selectedClient,
+    patronL,
+    patronA,
+    patronB,
+    patronRed,
+    patronGreen,
+    patronBlue,
+    manualSearchParams,
+    sortBy,
+  ]);
 
   // Manejar retorno desde Control de Calidad u otras vistas con detalle de fórmula abierto
   useEffect(() => {
@@ -284,7 +343,7 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         const qParam = activeName || activeCode || activeLote || activeClient || '';
 
         const url = isLabSearch || hasTextFilters
-          ? `${API_BASE_URL}/api/formulas?page=1&limit=5000&q=${encodeURIComponent(qParam)}&sortBy=${sortBy}`
+          ? `${API_BASE_URL}/api/formulas?page=1&limit=500&q=${encodeURIComponent(qParam)}&sortBy=${sortBy}`
           : `${API_BASE_URL}/api/formulas?page=${page}&limit=${maxResults}&q=&sortBy=${sortBy}`;
 
         console.log(`[FORMULAS] Solicitando página ${page} | sortBy=${sortBy} | url=${url}`);
@@ -428,6 +487,48 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
   const handleQualityControl = (e: React.MouseEvent, formula: any) => {
     e.stopPropagation();
 
+    if (inputMode === 'device' && deviceLab) {
+      const stdL = deviceLab.l;
+      const stdA = deviceLab.a;
+      const stdB = deviceLab.b;
+
+      const rawSmpL = formula.L != null && formula.L !== '' ? parseFloat(formula.L) : parseFloat(formula.LO);
+      const rawSmpA = formula.A != null && formula.A !== '' ? parseFloat(formula.A) : parseFloat(formula.AO);
+      const rawSmpB = formula.B != null && formula.B !== '' ? parseFloat(formula.B) : parseFloat(formula.BO);
+
+      const smpL = !isNaN(rawSmpL) ? rawSmpL : 0;
+      const smpA = !isNaN(rawSmpA) ? rawSmpA : 0;
+      const smpB = !isNaN(rawSmpB) ? rawSmpB : 0;
+
+      const payloadNav = {
+        standardFromFormula: {
+          l: stdL,
+          a: stdA,
+          b: stdB,
+          name: 'Lectura del dispositivo',
+        },
+        sampleFromQC: {
+          l: smpL,
+          a: smpA,
+          b: smpB,
+          hex: labToHex(smpL, smpA, smpB),
+          name: formula.LOTE
+            ? `${formula.NOMBREFORMULA} - Lote ${formula.LOTE}`
+            : (formula.NOMBREFORMULA || 'Muestra'),
+        },
+        idFormula: formula.IDFORMULA || formula.ID ? String(formula.IDFORMULA || formula.ID) : undefined,
+        lote: formula.LOTE ? String(formula.LOTE) : undefined,
+        formulaName: formula.NOMBREFORMULA || undefined,
+        returnTo: '/formulas',
+        sourceFrom: 'formulas',
+      };
+
+      navigate('/quality-control', {
+        state: payloadNav,
+      });
+      return;
+    }
+
     // Patrón: valores de referencia originales de la fórmula (LO, AO, BO)
     let stdL = formula.LO != null && formula.LO !== '' ? parseFloat(formula.LO) : NaN;
     let stdA = formula.AO != null && formula.AO !== '' ? parseFloat(formula.AO) : NaN;
@@ -557,6 +658,7 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
               } else {
                 setInputMode('manual');
                 setShowManualSearch(true);
+                handleManualSearch();
               }
             }}
             className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual' && showManualSearch
@@ -572,7 +674,9 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
             onClick={() => {
               setInputMode('device');
               setShowManualSearch(false);
-              handleDeviceCapture();
+              if (!deviceLab) {
+                handleDeviceCapture();
+              }
             }}
             className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'device'
               ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
@@ -1117,6 +1221,7 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         isOpen={showDetail}
         onClose={() => setShowDetail(false)}
         initialTab={detailInitialTab}
+        deviceLab={inputMode === 'device' ? deviceLab : null}
       />
 
       {/* EscaneoQC Modal */}

@@ -37,6 +37,7 @@ interface DetalleFormulaProps {
     isOpen: boolean;
     onClose: () => void;
     initialTab?: 'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad';
+    deviceLab?: { l: number; a: number; b: number } | null;
 }
 
 // ── PdfTabContent — componente de nivel superior para identidad estable ───────
@@ -122,7 +123,7 @@ export function PdfTabContent({
     );
 }
 
-export default function DetalleFormula({ formula, isOpen, onClose, initialTab }: DetalleFormulaProps) {
+export default function DetalleFormula({ formula, isOpen, onClose, initialTab, deviceLab = null }: DetalleFormulaProps) {
     const navigate = useNavigate();
     const [lotesPersonales, setLotesPersonales] = useState<any[]>([]);
     const [selectedLoteIndex, setSelectedLoteIndex] = useState<number>(0);
@@ -567,6 +568,56 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab }:
 
     const handleQualityControlCurrentLote = () => {
         // Patrón: valores de referencia del lote o de la fórmula (currentLO, currentAO, currentBO)
+        if (deviceLab) {
+            const stdL = deviceLab.l;
+            const stdA = deviceLab.a;
+            const stdB = deviceLab.b;
+
+            const rawSmpL = currentL != null && currentL !== '' ? parseFloat(String(currentL)) : parseFloat(String(currentLO));
+            const rawSmpA = currentA != null && currentA !== '' ? parseFloat(String(currentA)) : parseFloat(String(currentAO));
+            const rawSmpB = currentB != null && currentB !== '' ? parseFloat(String(currentB)) : parseFloat(String(currentBO));
+
+            const smpL = !isNaN(rawSmpL) ? rawSmpL : 0;
+            const smpA = !isNaN(rawSmpA) ? rawSmpA : 0;
+            const smpB = !isNaN(rawSmpB) ? rawSmpB : 0;
+
+            const loteVal = activeLote?.LOTE || formula.LOTE;
+            const loteNombre = loteVal ? String(loteVal) : undefined;
+            const nombreFormula = formula.NOMBREFORMULA || formula.NOMBRE;
+
+            const payloadNav = {
+                standardFromFormula: {
+                    l: stdL,
+                    a: stdA,
+                    b: stdB,
+                    name: 'Lectura del dispositivo'
+                },
+                sampleFromQC: {
+                    l: smpL,
+                    a: smpA,
+                    b: smpB,
+                    hex: labToHex(smpL, smpA, smpB),
+                    name: loteNombre
+                        ? `${nombreFormula || 'Muestra'} - Lote ${loteNombre}`
+                        : (nombreFormula || 'Muestra')
+                },
+                idFormula: activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID ? String(activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID) : undefined,
+                lote: loteNombre,
+                formulaName: nombreFormula || undefined,
+                returnTo: '/formulas',
+                sourceFrom: 'formulas',
+                returnToDetail: true,
+                formulaData: formula,
+                initialTab: 'lab'
+            };
+
+            onClose();
+            navigate('/quality-control', {
+                state: payloadNav
+            });
+            return;
+        }
+
         let stdL = currentLO != null && currentLO !== '' ? parseFloat(String(currentLO)) : NaN;
         let stdA = currentAO != null && currentAO !== '' ? parseFloat(String(currentAO)) : NaN;
         let stdB = currentBO != null && currentBO !== '' ? parseFloat(String(currentBO)) : NaN;
