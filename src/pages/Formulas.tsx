@@ -6,6 +6,7 @@ import { API_BASE_URL } from '../config';
 import DetalleFormula from '../components/DetalleFormula';
 import { getSocket, joinClientRoom } from '../services/socket';
 import { useNixDevice } from '../hooks/useNixDevice';
+import EscaneoQC from '../components/EscaneoQC';
 import { deltaE2000 } from '../services/NixBluetoothService';
 
 function labToHex(l: number, a: number, b: number): string {
@@ -81,6 +82,7 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isConnected, measure, isMeasuring } = useNixDevice();
+  const [showEscaneoModal, setShowEscaneoModal] = useState(false);
 
   const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
   const [showManualSearch, setShowManualSearch] = useState(false);
@@ -218,27 +220,26 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
     });
   };
 
-  const handleDeviceCapture = async () => {
-    if (!isConnected) {
-      navigate('/colorimetro', { state: { returnTo: '/formulas', autoRead: true } });
-      return;
-    }
-    const result = await measure();
-    if (result) {
-      setDeviceLab({
-        l: parseFloat(result.color.L.toFixed(2)),
-        a: parseFloat(result.color.a.toFixed(2)),
-        b: parseFloat(result.color.b.toFixed(2)),
-      });
-    }
+  const handleDeviceCapture = () => {
+    setShowEscaneoModal(true);
+  };
+
+  const handleEscaneoConfirm = (result: { l: number; a: number; b: number; hex: string; name: string }) => {
+    setShowEscaneoModal(false);
+    setDeviceLab({
+      l: parseFloat(result.l.toFixed(2)),
+      a: parseFloat(result.a.toFixed(2)),
+      b: parseFloat(result.b.toFixed(2)),
+    });
   };
 
   useEffect(() => {
-    if (isConnected && (location.state as any)?.autoRead) {
-      navigate('.', { replace: true, state: { ...(location.state as any), autoRead: undefined } });
+    const state = location.state as any;
+    if (isConnected && (state?.autoRead || state?.escaneoMode)) {
+      navigate('.', { replace: true, state: { ...state, autoRead: undefined, escaneoMode: undefined } });
       setInputMode('device');
       setShowManualSearch(false);
-      handleDeviceCapture();
+      setTimeout(() => setShowEscaneoModal(true), 200);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isConnected, location.state, navigate]);
@@ -1117,6 +1118,18 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         onClose={() => setShowDetail(false)}
         initialTab={detailInitialTab}
       />
+
+      {/* EscaneoQC Modal */}
+      <AnimatePresence>
+        {showEscaneoModal && (
+          <EscaneoQC
+            mode="standard"
+            returnTo="/formulas"
+            onClose={() => setShowEscaneoModal(false)}
+            onConfirm={handleEscaneoConfirm}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, Search, Scan, Keyboard, Layers, ChevronRight, Target, Sliders, Beaker, Check, Sparkles, Droplets, Activity, ClipboardList, MessageSquare, FileText, AlertTriangle } from 'lucide-react';
 import { useNixDevice } from '../hooks/useNixDevice';
+import EscaneoQC from '../components/EscaneoQC';
 import { deltaE2000 } from '../services/NixBluetoothService';
 import { API_BASE_URL } from '../config';
 import { PdfTabContent } from '../components/DetalleFormula';
@@ -94,6 +95,7 @@ export default function ColorMatch() {
     const navigate = useNavigate();
     const location = useLocation();
     const { isConnected, measure, isMeasuring } = useNixDevice();
+    const [showEscaneoModal, setShowEscaneoModal] = useState(false);
 
     // Helper function to normalize decimal separator (comma to dot)
     const normalizeDecimal = (value: string | number | undefined): number => {
@@ -514,43 +516,43 @@ export default function ColorMatch() {
     // ----------------------------------------------------------------
     // Capture from device
     // ----------------------------------------------------------------
-    const handleDeviceCapture = async () => {
-        if (!isConnected) {
-            navigate('/colorimetro', { state: { returnTo: '/color-match', autoRead: true } });
-            return;
-        }
-        const result = await measure();
-        if (result) {
-            const rl = result.color.L;
-            const ra = result.color.a;
-            const rb = result.color.b;
-            isRestoringRef.current = true;
-            setPatronL(rl.toFixed(2));
-            setPatronA(ra.toFixed(2));
-            setPatronB(rb.toFixed(2));
+    const handleDeviceCapture = () => {
+        setShowEscaneoModal(true);
+    };
 
-            // Registrar lectura de patrón si hay un lote activo
-            if (currentLote && selectedMatch) {
-                logTechnicalStep('LECTURA_PATRON', { l: rl, a: ra, b: rb }, 'Lectura de patrón con dispositivo');
-            }
+    const handleEscaneoConfirm = (result: { l: number; a: number; b: number; hex: string; name: string }) => {
+        setShowEscaneoModal(false);
+        const rl = result.l;
+        const ra = result.a;
+        const rb = result.b;
+        isRestoringRef.current = true;
+        setPatronL(rl.toFixed(2));
+        setPatronA(ra.toFixed(2));
+        setPatronB(rb.toFixed(2));
+        labRef.current = { l: rl.toFixed(2), a: ra.toFixed(2), b: rb.toFixed(2) };
+        setPatronHex(result.hex || labToHex(rl, ra, rb));
 
-            // Ejecutar búsqueda automáticamente tras obtener la lectura
-            handleSearch(undefined, {
-                l: parseFloat(rl.toFixed(2)),
-                a: parseFloat(ra.toFixed(2)),
-                b: parseFloat(rb.toFixed(2)),
-            });
+        // Registrar lectura de patrón si hay un lote activo
+        if (currentLote && selectedMatch) {
+            logTechnicalStep('LECTURA_PATRON', { l: rl, a: ra, b: rb }, 'Lectura de patrón con dispositivo');
         }
+
+        // Ejecutar búsqueda automáticamente tras obtener la lectura
+        handleSearch(undefined, {
+            l: parseFloat(rl.toFixed(2)),
+            a: parseFloat(ra.toFixed(2)),
+            b: parseFloat(rb.toFixed(2)),
+        });
     };
 
     useEffect(() => {
-        if (isConnected && location.state?.autoRead) {
-            // Limpiar autoRead del state para que no se vuelva a ejecutar en un re-render
-            navigate('.', { replace: true, state: { ...location.state, autoRead: undefined } });
+        if (isConnected && (location.state?.autoRead || location.state?.escaneoMode)) {
+            // Limpiar autoRead / escaneoMode del state para que no se vuelva a ejecutar en un re-render
+            navigate('.', { replace: true, state: { ...location.state, autoRead: undefined, escaneoMode: undefined } });
             // Seleccionar modo dispositivo automáticamente
             setInputMode('device');
-            // Lanzar la medición
-            handleDeviceCapture();
+            // Reabrir la ventana de toma de lecturas
+            setTimeout(() => setShowEscaneoModal(true), 200);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isConnected, location.state, navigate]);
@@ -2508,6 +2510,18 @@ export default function ColorMatch() {
                             </div>
                         </motion.div>
                     </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* EscaneoQC Modal */}
+            <AnimatePresence>
+                {showEscaneoModal && (
+                    <EscaneoQC
+                        mode="standard"
+                        returnTo="/color-match"
+                        onClose={() => setShowEscaneoModal(false)}
+                        onConfirm={handleEscaneoConfirm}
+                    />
                 )}
             </AnimatePresence>
         </div>

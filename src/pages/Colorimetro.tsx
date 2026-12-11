@@ -92,7 +92,7 @@ export default function Colorimetro({ userData, onLogout }: { userData: any; onL
         if (isConnected && returnTo) {
             setIsReturning(true);
             const timer = setTimeout(() => {
-                navigate(returnTo, { state: location.state });
+                navigate(returnTo, { state: location.state, replace: true });
             }, 1000);
             return () => clearTimeout(timer);
         }

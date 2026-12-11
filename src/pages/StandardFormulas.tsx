@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { API_BASE_URL } from '../config';
 import DetalleFormula from '../components/DetalleFormula';
 import { useNixDevice } from '../hooks/useNixDevice';
+import EscaneoQC from '../components/EscaneoQC';
 import { deltaE2000 } from '../services/NixBluetoothService';
 
 function labToHex(l: number, a: number, b: number): string {
@@ -64,6 +65,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     const navigate = useNavigate();
     const location = useLocation();
     const { isConnected, measure, isMeasuring } = useNixDevice();
+    const [showEscaneoModal, setShowEscaneoModal] = useState(false);
 
     const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
     const [showManualSearch, setShowManualSearch] = useState(false);
@@ -230,26 +232,27 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         if (node) observer.current.observe(node);
     }, [loading, loadingMore, hasMore]);
 
-    const handleDeviceCapture = async () => {
-        if (!isConnected) {
-            navigate('/colorimetro', { state: { returnTo: '/libraries', autoRead: true } });
-            return;
-        }
-        const result = await measure();
-        if (result) {
-            setDeviceLab({
-                l: parseFloat(result.color.L.toFixed(2)),
-                a: parseFloat(result.color.a.toFixed(2)),
-                b: parseFloat(result.color.b.toFixed(2)),
-            });
-        }
+    const handleDeviceCapture = () => {
+        setShowEscaneoModal(true);
+    };
+
+    const handleEscaneoConfirm = (result: { l: number; a: number; b: number; hex: string; name: string }) => {
+        console.log('[StandardFormulas] Valores devueltos por EscaneoQC:', result);
+        setShowEscaneoModal(false);
+        const nextLab = {
+            l: parseFloat(result.l.toFixed(2)),
+            a: parseFloat(result.a.toFixed(2)),
+            b: parseFloat(result.b.toFixed(2)),
+        };
+        console.log('[StandardFormulas] Asignando deviceLab:', nextLab);
+        setDeviceLab(nextLab);
     };
 
     useEffect(() => {
-        if (isConnected && location.state?.autoRead) {
-            navigate('.', { replace: true, state: { ...location.state, autoRead: undefined } });
+        if (isConnected && (location.state?.autoRead || location.state?.escaneoMode)) {
+            navigate('.', { replace: true, state: { ...location.state, autoRead: undefined, escaneoMode: undefined } });
             setInputMode('device');
-            handleDeviceCapture();
+            setTimeout(() => setShowEscaneoModal(true), 200);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isConnected, location.state, navigate]);
@@ -288,6 +291,12 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 }
 
                 const data = await response.json();
+                console.log('[StandardFormulas] Búsqueda ejecutada:', {
+                    inputMode,
+                    activeLab,
+                    url,
+                    totalRecibidos: Array.isArray(data) ? data.length : 0,
+                });
                 if (isLabSearch && activeLab) {
                     const scored = data
                         .map((f: any) => {
@@ -569,7 +578,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                     <div className="text-xs text-slate-300 truncate">
                                         <span className="font-bold text-white block">Lectura del dispositivo</span>
                                         <span className="text-[11px] text-slate-400">
-                                            L: {deviceLab.l.toFixed(1)} · a: {deviceLab.a.toFixed(1)} · b: {deviceLab.b.toFixed(1)}
+                                            L: {deviceLab.l.toFixed(2)} · a: {deviceLab.a.toFixed(2)} · b: {deviceLab.b.toFixed(2)}
                                         </span>
                                     </div>
                                 </div>
@@ -787,6 +796,18 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 isOpen={showDetail}
                 onClose={() => setShowDetail(false)}
             />
+
+            {/* EscaneoQC Modal */}
+            <AnimatePresence>
+                {showEscaneoModal && (
+                    <EscaneoQC
+                        mode="standard"
+                        returnTo="/libraries"
+                        onClose={() => setShowEscaneoModal(false)}
+                        onConfirm={handleEscaneoConfirm}
+                    />
+                )}
+            </AnimatePresence>
         </div>
     );
 }
