@@ -335,16 +335,18 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
 
         const activeLab = inputMode === 'device' ? deviceLab : manualSearchParams?.lab ?? null;
         const isLabSearch = activeLab !== null;
-        const activeCode = inputMode === 'manual' ? (manualSearchParams?.code ?? '') : '';
-        const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : '';
-        const activeLote = inputMode === 'manual' ? (manualSearchParams?.lote ?? '') : '';
-        const activeClient = inputMode === 'manual' ? (manualSearchParams?.clientName ?? '') : '';
+        const activeCode = inputMode === 'manual' ? (manualSearchParams?.code ?? '') : codeSearch.trim();
+        const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : formulaNameSearch.trim();
+        const activeLote = inputMode === 'manual' ? (manualSearchParams?.lote ?? '') : loteSearch.trim();
+        const activeClient = inputMode === 'manual' ? (manualSearchParams?.clientName ?? '') : (selectedClient?.NOMBRE || clientSearchText).trim();
+        const activeClientId = selectedClient?.CODIGO ?? null;
         const hasTextFilters = Boolean(activeCode || activeName || activeLote || activeClient);
         const qParam = activeName || activeCode || activeLote || activeClient || '';
+        const clientIdQuery = activeClientId ? `&clientId=${activeClientId}` : '';
 
         const url = isLabSearch || hasTextFilters
-          ? `${API_BASE_URL}/api/formulas?page=1&limit=500&q=${encodeURIComponent(qParam)}&sortBy=${sortBy}`
-          : `${API_BASE_URL}/api/formulas?page=${page}&limit=${maxResults}&q=&sortBy=${sortBy}`;
+          ? `${API_BASE_URL}/api/formulas?page=1&limit=500&q=${encodeURIComponent(qParam)}&sortBy=${sortBy}${clientIdQuery}`
+          : `${API_BASE_URL}/api/formulas?page=${page}&limit=${maxResults}&q=&sortBy=${sortBy}${clientIdQuery}`;
 
         console.log(`[FORMULAS] Solicitando página ${page} | sortBy=${sortBy} | url=${url}`);
 
@@ -976,8 +978,8 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={handleManualSearch}
-                  disabled={(!patronL && !patronA && !patronB && !codeSearch.trim() && !formulaNameSearch.trim() && !loteSearch.trim() && !selectedClient && !clientSearchText.trim()) || loading}
-                  className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || codeSearch.trim() || formulaNameSearch.trim() || loteSearch.trim() || selectedClient || clientSearchText.trim()) && !loading
+                  disabled={loading}
+                  className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${!loading
                     ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
                     : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
                     }`}
@@ -1008,10 +1010,10 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
                     className="w-10 h-10 rounded-lg border border-slate-700 shrink-0"
                     style={{ backgroundColor: labToHex(deviceLab.l, deviceLab.a, deviceLab.b) }}
                   />
-                  <div className="text-xs text-slate-300 truncate">
-                    <span className="font-bold text-white block">Lectura del dispositivo</span>
-                    <span className="text-[11px] text-slate-400">
-                      L: {deviceLab.l.toFixed(1)} · a: {deviceLab.a.toFixed(1)} · b: {deviceLab.b.toFixed(1)}
+                  <div className="flex flex-col justify-center text-xs text-slate-300 truncate">
+                    <span className="font-bold text-black block">Lectura del dispositivo</span>
+                    <span className="text-[14px] font-bold leading-tight text-black">
+                      L: {deviceLab.l.toFixed(2)} · a: {deviceLab.a.toFixed(2)} · b: {deviceLab.b.toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -1055,21 +1057,23 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         )}
 
         {/* ── Sort Toggle ── */}
-        <div className="flex gap-2 mb-6 items-center">
-          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mr-2">Ordenar:</span>
-          <button
-            onClick={() => setSortBy('FECHA')}
-            className={`formula-sort-btn ${sortBy === 'FECHA' ? 'formula-sort-btn--active' : ''}`}
-          >
-            Más Reciente
-          </button>
-          <button
-            onClick={() => setSortBy('NOMBREFORMULA')}
-            className={`formula-sort-btn ${sortBy === 'NOMBREFORMULA' ? 'formula-sort-btn--active' : ''}`}
-          >
-            Nombre
-          </button>
-        </div>
+        {inputMode !== 'device' && (
+          <div className="flex gap-2 mb-6 items-center">
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mr-2">Ordenar:</span>
+            <button
+              onClick={() => setSortBy('FECHA')}
+              className={`formula-sort-btn ${sortBy === 'FECHA' ? 'formula-sort-btn--active' : ''}`}
+            >
+              Más Reciente
+            </button>
+            <button
+              onClick={() => setSortBy('NOMBREFORMULA')}
+              className={`formula-sort-btn ${sortBy === 'NOMBREFORMULA' ? 'formula-sort-btn--active' : ''}`}
+            >
+              Nombre
+            </button>
+          </div>
+        )}
 
         {/* ── Content ── */}
         {loading ? (

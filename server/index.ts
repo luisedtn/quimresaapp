@@ -623,13 +623,14 @@ app.all('/api/chat', authenticateToken, async (req: Request, res: Response): Pro
 
 app.get('/api/formulas', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
-        const { idcliente, typeuser, email } = (req as any).user;
-        console.log(`[BACKEND] Solicitud /api/formulas | Usuario: ${email} | Type: ${typeuser} | idcliente: ${idcliente}`);
+        const { idcliente, typeuser, email, issuper } = (req as any).user;
+        console.log(`[BACKEND] Solicitud /api/formulas | Usuario: ${email} | Type: ${typeuser} | idcliente: ${idcliente} | issuper: ${issuper}`);
 
         const page = parseInt(req.query.page as string) || 1;
         const limit = parseInt(req.query.limit as string) || 25;
         const search = (req.query.q as string) || '';
         const sortBy = (req.query.sortBy as string) || 'FECHA';
+        const clientIdParam = req.query.clientId ? parseInt(req.query.clientId as string) : null;
         const skip = (page - 1) * limit;
 
         const where: any = {
@@ -638,8 +639,10 @@ app.get('/api/formulas', authenticateToken, async (req: Request, res: Response):
                 { NOMBREFORMULA: { not: '' } }
             ]
         };
-        if (idcliente) {
+        if (!issuper && idcliente) {
             where.IDCLIENTE = idcliente;
+        } else if (issuper && clientIdParam && !isNaN(clientIdParam)) {
+            where.IDCLIENTE = clientIdParam;
         }
         if (search) {
             where.AND.push({
@@ -667,9 +670,12 @@ app.get('/api/formulas', authenticateToken, async (req: Request, res: Response):
 
             conds.push(`"NOMBREFORMULA" IS NOT NULL AND "NOMBREFORMULA" != ''`);
 
-            if (idcliente) {
+            if (!issuper && idcliente) {
                 conds.push(`"IDCLIENTE" = $${idx++}`);
                 params.push(idcliente);
+            } else if (issuper && clientIdParam && !isNaN(clientIdParam)) {
+                conds.push(`"IDCLIENTE" = $${idx++}`);
+                params.push(clientIdParam);
             }
 
             if (search) {
