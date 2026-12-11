@@ -3,6 +3,7 @@ import { X, Beaker, User, Calendar, Droplets, MessageSquare, ClipboardList, Acti
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../config';
+import { deltaE2000 } from '../services/NixBluetoothService';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -554,32 +555,50 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
     const currentA = activeLote ? (activeLote.A ?? '0') : (formula.AO ?? '0');
     const currentB = activeLote ? (activeLote.B ?? '0') : (formula.BO ?? '0');
 
-    // Diferenciales CIELAB (Fórmula - Patrón)
-    const diffL = (parseFloat(currentL) - parseFloat(currentLO));
-    const diffA = (parseFloat(currentA) - parseFloat(currentAO));
-    const diffB = (parseFloat(currentB) - parseFloat(currentBO));
+    const pickLabVal = (primary: any, fallback: any) =>
+        primary != null && primary !== '' && primary !== '0'
+            ? primary
+            : (fallback != null && fallback !== '' ? fallback : '0');
 
-    // Variación Delta E del lote seleccionado o cálculo euclídeo
-    const currentDelta = activeLote?.DELTA !== undefined && activeLote?.DELTA !== null && activeLote?.DELTA !== ''
-        ? parseFloat(activeLote.DELTA)
-        : (formula.DELTA !== undefined && formula.DELTA !== null && formula.DELTA !== ''
-            ? parseFloat(formula.DELTA)
-            : Math.sqrt(diffL * diffL + diffA * diffA + diffB * diffB));
+    // Valores efectivos de Patrón y Muestra (si viene deviceLab, Patrón = deviceLab y Muestra = fórmula)
+    const effectivePatternL = deviceLab ? deviceLab.l : parseFloat(currentLO);
+    const effectivePatternA = deviceLab ? deviceLab.a : parseFloat(currentAO);
+    const effectivePatternB = deviceLab ? deviceLab.b : parseFloat(currentBO);
+
+    const effectiveSampleL = deviceLab ? parseFloat(pickLabVal(currentL, currentLO)) : parseFloat(currentL);
+    const effectiveSampleA = deviceLab ? parseFloat(pickLabVal(currentA, currentAO)) : parseFloat(currentA);
+    const effectiveSampleB = deviceLab ? parseFloat(pickLabVal(currentB, currentBO)) : parseFloat(currentB);
+
+    // Diferenciales CIELAB (Muestra - Patrón)
+    const diffL = effectiveSampleL - effectivePatternL;
+    const diffA = effectiveSampleA - effectivePatternA;
+    const diffB = effectiveSampleB - effectivePatternB;
+
+    // Variación Delta E: si hay deviceLab se recalcula con CIE 2000; si no, usa el del lote/fórmula o CIE 2000
+    const currentDelta = deviceLab
+        ? deltaE2000(
+            effectivePatternL, effectivePatternA, effectivePatternB,
+            effectiveSampleL, effectiveSampleA, effectiveSampleB
+        )
+        : (activeLote?.DELTA !== undefined && activeLote?.DELTA !== null && activeLote?.DELTA !== ''
+            ? parseFloat(activeLote.DELTA)
+            : (formula.DELTA !== undefined && formula.DELTA !== null && formula.DELTA !== ''
+                ? parseFloat(formula.DELTA)
+                : deltaE2000(
+                    effectivePatternL, effectivePatternA, effectivePatternB,
+                    effectiveSampleL, effectiveSampleA, effectiveSampleB
+                )));
 
     const handleQualityControlCurrentLote = () => {
         // Patrón: valores de referencia del lote o de la fórmula (currentLO, currentAO, currentBO)
         if (deviceLab) {
-            const stdL = deviceLab.l;
-            const stdA = deviceLab.a;
-            const stdB = deviceLab.b;
+            const stdL = effectivePatternL;
+            const stdA = effectivePatternA;
+            const stdB = effectivePatternB;
 
-            const rawSmpL = currentL != null && currentL !== '' ? parseFloat(String(currentL)) : parseFloat(String(currentLO));
-            const rawSmpA = currentA != null && currentA !== '' ? parseFloat(String(currentA)) : parseFloat(String(currentAO));
-            const rawSmpB = currentB != null && currentB !== '' ? parseFloat(String(currentB)) : parseFloat(String(currentBO));
-
-            const smpL = !isNaN(rawSmpL) ? rawSmpL : 0;
-            const smpA = !isNaN(rawSmpA) ? rawSmpA : 0;
-            const smpB = !isNaN(rawSmpB) ? rawSmpB : 0;
+            const smpL = effectiveSampleL;
+            const smpA = effectiveSampleA;
+            const smpB = effectiveSampleB;
 
             const loteVal = activeLote?.LOTE || formula.LOTE;
             const loteNombre = loteVal ? String(loteVal) : undefined;
@@ -1369,16 +1388,16 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
                                                 {
                                                     label: 'Patrón',
                                                     labelColor: 'var(--accent-orange)',
-                                                    l: deviceLab ? deviceLab.l : currentLO,
-                                                    a: deviceLab ? deviceLab.a : currentAO,
-                                                    b: deviceLab ? deviceLab.b : currentBO,
+                                                    l: effectivePatternL,
+                                                    a: effectivePatternA,
+                                                    b: effectivePatternB,
                                                 },
                                                 {
                                                     label: 'Muestra',
                                                     labelColor: 'var(--accent-color)',
-                                                    l: deviceLab ? (currentL ?? currentLO) : currentL,
-                                                    a: deviceLab ? (currentA ?? currentAO) : currentA,
-                                                    b: deviceLab ? (currentB ?? currentBO) : currentB,
+                                                    l: effectiveSampleL,
+                                                    a: effectiveSampleA,
+                                                    b: effectiveSampleB,
                                                 },
                                             ].map((row, idx) => (
                                                 <div
@@ -1414,7 +1433,7 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
                                                             }}
                                                         >
                                                             <span className="text-sm font-mono font-bold" style={{ color: cell.color }}>
-                                                                {parseFloat(cell.val || '0').toFixed(2)}
+                                                                {Number(cell.val || 0).toFixed(2)}
                                                             </span>
                                                         </div>
                                                     ))}

@@ -386,9 +386,13 @@ export default function Formulas({ email, onLogout }: FormulasProps) {
         if (isLabSearch && activeLab) {
           const scored = validData
             .map((f: any) => {
-              const fl = f.LO !== undefined && f.LO !== null && f.LO !== '' ? f.LO : f.L;
-              const fa = f.AO !== undefined && f.AO !== null && f.AO !== '' ? f.AO : f.A;
-              const fb = f.BO !== undefined && f.BO !== null && f.BO !== '' ? f.BO : f.B;
+              const pickLabVal = (primary: any, fallback: any) =>
+                primary !== undefined && primary !== null && primary !== '' && primary !== '0'
+                  ? primary
+                  : fallback;
+              const fl = pickLabVal(f.L, f.LO);
+              const fa = pickLabVal(f.A, f.AO);
+              const fb = pickLabVal(f.B, f.BO);
               if (fl === undefined || fl === null || fl === '') return null;
               const de = deltaE2000(
                 activeLab.l,
