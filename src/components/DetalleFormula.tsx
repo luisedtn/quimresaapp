@@ -1366,8 +1366,20 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
 
                                             {/* Rows */}
                                             {[
-                                                { label: 'Patrón', labelColor: 'var(--accent-orange)', l: currentLO, a: currentAO, b: currentBO },
-                                                { label: 'Muestra', labelColor: 'var(--accent-color)', l: currentL, a: currentA, b: currentB },
+                                                {
+                                                    label: 'Patrón',
+                                                    labelColor: 'var(--accent-orange)',
+                                                    l: deviceLab ? deviceLab.l : currentLO,
+                                                    a: deviceLab ? deviceLab.a : currentAO,
+                                                    b: deviceLab ? deviceLab.b : currentBO,
+                                                },
+                                                {
+                                                    label: 'Muestra',
+                                                    labelColor: 'var(--accent-color)',
+                                                    l: deviceLab ? (currentL ?? currentLO) : currentL,
+                                                    a: deviceLab ? (currentA ?? currentAO) : currentA,
+                                                    b: deviceLab ? (currentB ?? currentBO) : currentB,
+                                                },
                                             ].map((row, idx) => (
                                                 <div
                                                     key={row.label}
