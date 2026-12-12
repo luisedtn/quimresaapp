@@ -39,6 +39,8 @@ interface DetalleFormulaProps {
     onClose: () => void;
     initialTab?: 'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad';
     deviceLab?: { l: number; a: number; b: number } | null;
+    returnTo?: string;
+    sourceFrom?: string;
 }
 
 // ── PdfTabContent — componente de nivel superior para identidad estable ───────
@@ -124,7 +126,7 @@ export function PdfTabContent({
     );
 }
 
-export default function DetalleFormula({ formula, isOpen, onClose, initialTab, deviceLab = null }: DetalleFormulaProps) {
+export default function DetalleFormula({ formula, isOpen, onClose, initialTab, deviceLab = null, returnTo = '/formulas', sourceFrom = 'formulas' }: DetalleFormulaProps) {
     const navigate = useNavigate();
     const [lotesPersonales, setLotesPersonales] = useState<any[]>([]);
     const [selectedLoteIndex, setSelectedLoteIndex] = useState<number>(0);
@@ -623,8 +625,8 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
                 idFormula: activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID ? String(activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID) : undefined,
                 lote: loteNombre,
                 formulaName: nombreFormula || undefined,
-                returnTo: '/formulas',
-                sourceFrom: 'formulas',
+                returnTo,
+                sourceFrom,
                 returnToDetail: true,
                 formulaData: formula,
                 initialTab: 'lab'
@@ -710,8 +712,8 @@ export default function DetalleFormula({ formula, isOpen, onClose, initialTab, d
             idFormula: activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID ? String(activeLote?.IDFORMULA || formula.IDFORMULA || formula.ID) : undefined,
             lote: loteNombre,
             formulaName: nombreFormula || undefined,
-            returnTo: '/formulas',
-            sourceFrom: 'formulas',
+            returnTo,
+            sourceFrom,
             returnToDetail: true,
             formulaData: formula,
             initialTab: 'lab'

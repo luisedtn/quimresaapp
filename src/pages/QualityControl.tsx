@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { API_BASE_URL } from '../config';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, X, ZoomIn, ZoomOut, FileText, Plus, Scan, RotateCcw, Save, List, CheckCircle, AlertTriangle, Share2, Printer, Layers } from 'lucide-react';
@@ -60,10 +61,10 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
         const token = localStorage.getItem('token');
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (token) headers['Authorization'] = `Bearer ${token}`;
-        const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/deltarango`, { headers });
+        const res = await fetch(`${API_BASE_URL}/api/deltarango`, { headers });
         if (res.ok) {
           const data: DeltaRangoRow[] = await res.json();
-          setDeltaRangos(data);
+          setDeltaRangos(Array.isArray(data) ? [...data].sort((a, b) => a.VALOR - b.VALOR) : []);
         }
       } catch { }
     };
@@ -699,7 +700,22 @@ export default function QualityControl() {
         setEscaneoMode(state.escaneoMode);
         // Small delay to let the page render before opening the modal
         setTimeout(() => setShowEscaneoQC(true), 350);
+      } else if (!hasData) {
+        setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
+        setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
+        setQcSessionName('');
+        setIsSessionActive(true);
+        setEscaneoMode('standard');
+        setTimeout(() => setShowEscaneoQC(true), 300);
       }
+    } else {
+      // Abierto desde el Dashboard: Patrón y Muestra en 0, sin nombre de fórmula, y abrir lectura de Patrón primero
+      setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
+      setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
+      setQcSessionName('');
+      setIsSessionActive(true);
+      setEscaneoMode('standard');
+      setTimeout(() => setShowEscaneoQC(true), 300);
     }
   }, [location.state]);
 
@@ -742,11 +758,19 @@ export default function QualityControl() {
   const handleEscaneoConfirm = (result: { l: number; a: number; b: number; hex: string; name: string }) => {
     if (escaneoMode === 'standard') {
       setStandard(result);
+      setShowEscaneoQC(false);
+      // Si proviene del Dashboard (sin sourceFrom) y la muestra aún está en 0, abrir lectura de Muestra a continuación
+      if (!sourceFrom && sample && sample.l === 0 && sample.a === 0 && sample.b === 0) {
+        setTimeout(() => {
+          setEscaneoMode('sample');
+          setShowEscaneoQC(true);
+        }, 250);
+      }
     } else {
       setSample(result);
       setHasSampleChanged(true);
+      setShowEscaneoQC(false);
     }
-    setShowEscaneoQC(false);
   };
 
   const handleExitQC = () => {
@@ -1049,14 +1073,22 @@ export default function QualityControl() {
                   },
                   onNo: () => {
                     setConfirmDialog(null);
-                    setStandard(null);
-                    setSample(null);
                     setQcSessionName('');
                     setQcSessionDesc('');
-                    setIsSessionActive(false);
                     initialStandardSet.current = false;
                     localStorage.removeItem('qc_context');
                     setQcContextData(null);
+                    if (!sourceFrom) {
+                      setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
+                      setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
+                      setIsSessionActive(true);
+                      setEscaneoMode('standard');
+                      setTimeout(() => setShowEscaneoQC(true), 200);
+                    } else {
+                      setStandard(null);
+                      setSample(null);
+                      setIsSessionActive(false);
+                    }
                   }
                 });
               }}
@@ -1150,7 +1182,10 @@ export default function QualityControl() {
           <motion.button
             whileHover={(isSessionActive && (standard || qcSessionName || qcSessionDesc)) ? { y: -2, scale: 1.02 } : {}}
             whileTap={(isSessionActive && (standard || qcSessionName || qcSessionDesc)) ? { scale: 0.98 } : {}}
-            onClick={() => handleOpenScan(!standard ? 'standard' : 'sample')}
+            onClick={() => {
+              const isStandardEmpty = !standard || (!sourceFrom && standard.l === 0 && standard.a === 0 && standard.b === 0);
+              handleOpenScan(isStandardEmpty ? 'standard' : 'sample');
+            }}
             disabled={!isSessionActive || (!standard && !qcSessionName && !qcSessionDesc)}
             className={`flex-grow flex items-center justify-center gap-3 py-4 rounded-2xl font-bold uppercase tracking-widest transition-all ${(isSessionActive && (standard || qcSessionName || qcSessionDesc))
               ? 'bg-[#CC5200] hover:bg-[#CC5200]/90 text-white shadow-[0_8px_30px_rgba(204,82,0,0.4)] border border-[#CC5200]/50'
@@ -1158,7 +1193,7 @@ export default function QualityControl() {
               }`}
           >
             <Scan className="w-6 h-6" />
-            {!standard ? 'Escanear Patrón' : 'Escanear Muestra'}
+            {(!standard || (!sourceFrom && standard.l === 0 && standard.a === 0 && standard.b === 0)) ? 'Escanear Patrón' : 'Escanear Muestra'}
           </motion.button>
         </div>
       </div>
@@ -1239,6 +1274,7 @@ export default function QualityControl() {
       <AnimatePresence>
         {showEscaneoQC && (
           <EscaneoQC
+            key={escaneoMode}
             mode={escaneoMode}
             onClose={() => setShowEscaneoQC(false)}
             onConfirm={handleEscaneoConfirm}

@@ -61,19 +61,33 @@ const getFormulaColor = (f: any) => {
     return labToHex(parseFloat(String(l)), parseFloat(String(a || '0')), parseFloat(String(b || '0')));
 };
 
+const STANDARD_FORMULAS_STATE_KEY = 'standard_formulas_view_state';
+
+function loadSavedStandardFormulasState() {
+    try {
+        const raw = sessionStorage.getItem(STANDARD_FORMULAS_STATE_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
 export default function StandardFormulas({ onLogout }: { onLogout: () => void }) {
     const navigate = useNavigate();
     const location = useLocation();
     const { isConnected, measure, isMeasuring } = useNixDevice();
     const [showEscaneoModal, setShowEscaneoModal] = useState(false);
 
-    const [inputMode, setInputMode] = useState<'manual' | 'device'>('manual');
-    const [showManualSearch, setShowManualSearch] = useState(false);
-    const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(null);
-    const [maxResults, setMaxResults] = useState<number>(10);
+    const savedState = useRef(loadSavedStandardFormulasState()).current;
+
+    const [inputMode, setInputMode] = useState<'manual' | 'device'>(savedState?.inputMode ?? 'manual');
+    const [showManualSearch, setShowManualSearch] = useState<boolean>(savedState?.showManualSearch ?? false);
+    const [deviceLab, setDeviceLab] = useState<{ l: number; a: number; b: number } | null>(savedState?.deviceLab ?? null);
+    const [maxResults, setMaxResults] = useState<number>(savedState?.maxResults ?? 10);
 
     // Manual search state (matching ColorMatch)
-    const [formulaNameSearch, setFormulaNameSearch] = useState('');
+    const [formulaNameSearch, setFormulaNameSearch] = useState<string>(savedState?.formulaNameSearch ?? '');
     const [clientSearchText, setClientSearchText] = useState('');
     const [selectedClient, setSelectedClient] = useState<{ CODIGO: number; NOMBRE: string } | null>(null);
     const [clientSuggestions, setClientSuggestions] = useState<{ CODIGO: number; NOMBRE: string }[]>([]);
@@ -82,18 +96,18 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     const clientInputRef = useRef<HTMLInputElement>(null);
     const lInputRef = useRef<HTMLInputElement>(null);
 
-    const [patronL, setPatronL] = useState('');
-    const [patronA, setPatronA] = useState('');
-    const [patronB, setPatronB] = useState('');
-    const [patronRed, setPatronRed] = useState('');
-    const [patronGreen, setPatronGreen] = useState('');
-    const [patronBlue, setPatronBlue] = useState('');
-    const labRef = useRef({ l: '', a: '', b: '' });
-    const rgbRef = useRef({ r: '', g: '', b: '' });
+    const [patronL, setPatronL] = useState<string>(savedState?.patronL ?? '');
+    const [patronA, setPatronA] = useState<string>(savedState?.patronA ?? '');
+    const [patronB, setPatronB] = useState<string>(savedState?.patronB ?? '');
+    const [patronRed, setPatronRed] = useState<string>(savedState?.patronRed ?? '');
+    const [patronGreen, setPatronGreen] = useState<string>(savedState?.patronGreen ?? '');
+    const [patronBlue, setPatronBlue] = useState<string>(savedState?.patronBlue ?? '');
+    const labRef = useRef({ l: savedState?.patronL ?? '', a: savedState?.patronA ?? '', b: savedState?.patronB ?? '' });
+    const rgbRef = useRef({ r: savedState?.patronRed ?? '', g: savedState?.patronGreen ?? '', b: savedState?.patronBlue ?? '' });
     const [manualSearchParams, setManualSearchParams] = useState<{
         name: string;
         lab: { l: number; a: number; b: number } | null;
-    } | null>(null);
+    } | null>(savedState?.manualSearchParams ?? null);
 
     const [formulas, setFormulas] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -102,9 +116,9 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
     const [cartas, setCartas] = useState<any[]>([]);
     const [productos, setProductos] = useState<any[]>([]);
 
-    const [selectedIDMarca, setSelectedIDMarca] = useState('');
-    const [selectedIDProducto, setSelectedIDProducto] = useState('');
-    const [selectedIDCarta, setSelectedIDCarta] = useState('');
+    const [selectedIDMarca, setSelectedIDMarca] = useState<string>(savedState?.selectedIDMarca ?? '');
+    const [selectedIDProducto, setSelectedIDProducto] = useState<string>(savedState?.selectedIDProducto ?? '');
+    const [selectedIDCarta, setSelectedIDCarta] = useState<string>(savedState?.selectedIDCarta ?? '');
 
     const [page, setPage] = useState(1);
     const [hasMore, setHasMore] = useState(true);
@@ -113,6 +127,20 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
 
     const [selectedFormula, setSelectedFormula] = useState<any>(null);
     const [showDetail, setShowDetail] = useState(false);
+    const [detailInitialTab, setDetailInitialTab] = useState<'mezcla' | 'lab' | 'procesos' | 'obs' | 'fichatecnica' | 'fichaseguridad'>('mezcla');
+
+    // Manejar retorno desde Control de Calidad con detalle de fórmula abierto
+    useEffect(() => {
+        const state = location.state as { openDetail?: boolean; formula?: any; initialTab?: any } | null;
+        if (state?.openDetail && state?.formula) {
+            setSelectedFormula(state.formula);
+            if (state.initialTab) {
+                setDetailInitialTab(state.initialTab);
+            }
+            setShowDetail(true);
+            window.history.replaceState({}, document.title);
+        }
+    }, [location.state]);
     const [showScrollTop, setShowScrollTop] = useState(false);
 
     useEffect(() => {
@@ -271,7 +299,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
 
             try {
                 const activeLab = inputMode === 'device' ? deviceLab : manualSearchParams?.lab ?? null;
-                const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : '';
+                const activeName = inputMode === 'manual' ? (manualSearchParams?.name ?? '') : formulaNameSearch.trim();
                 const isLabSearch = activeLab !== null;
 
                 if (isLabSearch && activeLab) {
@@ -360,20 +388,99 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
         setShowDetail(true);
     };
 
+    // Persistir estado de búsqueda y tabs para restaurar al volver de QC u otras vistas
+    useEffect(() => {
+        try {
+            sessionStorage.setItem(STANDARD_FORMULAS_STATE_KEY, JSON.stringify({
+                inputMode,
+                showManualSearch,
+                deviceLab,
+                maxResults,
+                formulaNameSearch,
+                patronL,
+                patronA,
+                patronB,
+                patronRed,
+                patronGreen,
+                patronBlue,
+                manualSearchParams,
+                selectedIDMarca,
+                selectedIDProducto,
+                selectedIDCarta,
+            }));
+        } catch {
+            // Ignorar errores de almacenamiento
+        }
+    }, [
+        inputMode,
+        showManualSearch,
+        deviceLab,
+        maxResults,
+        formulaNameSearch,
+        patronL,
+        patronA,
+        patronB,
+        patronRed,
+        patronGreen,
+        patronBlue,
+        manualSearchParams,
+        selectedIDMarca,
+        selectedIDProducto,
+        selectedIDCarta,
+    ]);
+
     const handleQualityControl = (e: React.MouseEvent, formula: any) => {
         e.stopPropagation();
+
+        if (inputMode === 'device' && deviceLab) {
+            const smpL = parseFloat(String(formula.L ?? formula.l ?? 0)) || 0;
+            const smpA = parseFloat(String(formula.A ?? formula.a ?? 0)) || 0;
+            const smpB = parseFloat(String(formula.B ?? formula.b ?? 0)) || 0;
+
+            navigate('/quality-control', {
+                state: {
+                    standardFromFormula: {
+                        l: deviceLab.l,
+                        a: deviceLab.a,
+                        b: deviceLab.b,
+                        name: 'Lectura del dispositivo'
+                    },
+                    sampleFromQC: {
+                        l: smpL,
+                        a: smpA,
+                        b: smpB,
+                        hex: labToHex(smpL, smpA, smpB),
+                        name: formula.NOMBRE || 'Estándar'
+                    },
+                    idFormula: formula.id ? String(formula.id) : undefined,
+                    lote: formula.LOTE ? String(formula.LOTE) : undefined,
+                    formulaName: formula.NOMBRE || undefined,
+                    returnTo: '/libraries',
+                    sourceFrom: 'standard-formulas'
+                }
+            });
+            return;
+        }
+
         navigate('/quality-control', {
             state: {
                 standardFromFormula: {
-                    l: parseFloat(formula.L || '0'),
-                    a: parseFloat(formula.A || '0'),
-                    b: parseFloat(formula.B || '0'),
+                    l: parseFloat(String(formula.L ?? formula.l ?? '0')),
+                    a: parseFloat(String(formula.A ?? formula.a ?? '0')),
+                    b: parseFloat(String(formula.B ?? formula.b ?? '0')),
                     name: formula.NOMBRE || 'Estándar'
+                },
+                sampleFromQC: {
+                    l: 0,
+                    a: 0,
+                    b: 0,
+                    hex: labToHex(0, 0, 0),
+                    name: 'Muestra'
                 },
                 idFormula: formula.id ? String(formula.id) : undefined,
                 lote: formula.LOTE ? String(formula.LOTE) : undefined,
                 formulaName: formula.NOMBRE || undefined,
-                returnTo: '/standard-formulas',
+                returnTo: '/libraries',
                 sourceFrom: 'standard-formulas'
             }
         });
@@ -405,6 +512,7 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                             } else {
                                 setInputMode('manual');
                                 setShowManualSearch(true);
+                                handleManualSearch();
                             }
                         }}
                         className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'manual' && showManualSearch
@@ -420,7 +528,9 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                         onClick={() => {
                             setInputMode('device');
                             setShowManualSearch(false);
-                            handleDeviceCapture();
+                            if (!deviceLab) {
+                                handleDeviceCapture();
+                            }
                         }}
                         className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all border ${inputMode === 'device'
                             ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
@@ -442,132 +552,132 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                             className="overflow-hidden mb-4"
                         >
                             <div className="space-y-3 bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
-                                Nombre de Fórmula
-                            </label>
-                            <input
-                                type="text"
-                                enterKeyHint="next"
-                                value={formulaNameSearch}
-                                onChange={(e) => setFormulaNameSearch(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.keyCode === 13) {
-                                        e.preventDefault();
-                                        lInputRef.current?.focus();
-                                    }
-                                }}
-                                onFocus={(e) => e.target.select()}
-                                placeholder="Ej: Rojo Carmín..."
-                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
-                            {[
-                                { label: 'L*', value: patronL },
-                                { label: 'a*', value: patronA },
-                                { label: 'b*', value: patronB },
-                            ].map((field) => (
-                                <div key={field.label} className="flex flex-col gap-1">
+                                <div className="flex flex-col gap-1">
                                     <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
-                                        {field.label}
+                                        Nombre de Fórmula
                                     </label>
                                     <input
-                                        ref={field.label === 'L*' ? lInputRef : undefined}
-                                        type="number"
-                                        step="0.01"
-                                        value={field.value}
-                                        onChange={(e) => handleLabChange(field.label, e.target.value)}
+                                        type="text"
+                                        enterKeyHint="next"
+                                        value={formulaNameSearch}
+                                        onChange={(e) => setFormulaNameSearch(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.keyCode === 13) {
+                                                e.preventDefault();
+                                                lInputRef.current?.focus();
+                                            }
+                                        }}
                                         onFocus={(e) => e.target.select()}
-                                        placeholder="0.00"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                                        placeholder="Ej: Rojo Carmín..."
+                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-sm text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
                                     />
                                 </div>
-                            ))}
-                        </div>
 
-                        <div className="relative my-2">
-                            <div className="absolute inset-0 flex items-center">
-                                <div className="w-full border-t border-slate-800" />
-                            </div>
-                            <div className="relative flex justify-center">
-                                <span className="bg-[#0A0F14] px-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                                    O RGB
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                            {[
-                                { label: 'R', value: patronRed, max: 255, step: '1' },
-                                { label: 'G', value: patronGreen, max: 255, step: '1' },
-                                { label: 'B', value: patronBlue, max: 255, step: '1' },
-                            ].map((field) => (
-                                <div key={field.label} className="flex flex-col gap-1">
-                                    <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
-                                        {field.label}
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        max={field.max}
-                                        step={field.step}
-                                        value={field.value}
-                                        onChange={(e) => handleRgbChange(field.label, e.target.value)}
-                                        onFocus={(e) => e.target.select()}
-                                        placeholder="0"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
-                                    />
+                                <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+                                    {[
+                                        { label: 'L*', value: patronL },
+                                        { label: 'a*', value: patronA },
+                                        { label: 'b*', value: patronB },
+                                    ].map((field) => (
+                                        <div key={field.label} className="flex flex-col gap-1">
+                                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                                {field.label}
+                                            </label>
+                                            <input
+                                                ref={field.label === 'L*' ? lInputRef : undefined}
+                                                type="number"
+                                                step="0.01"
+                                                value={field.value}
+                                                onChange={(e) => handleLabChange(field.label, e.target.value)}
+                                                onFocus={(e) => e.target.select()}
+                                                placeholder="0.00"
+                                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                                            />
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
-                        </div>
 
-                        {/* Results count selector */}
-                        <div className="flex items-center gap-3 pt-1">
-                            <div className="flex items-center gap-2 flex-1">
-                                <Sliders className="h-3.5 w-3.5 text-[#a38105]" />
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resultados:</span>
-                            </div>
-                            <div className="flex gap-1.5">
-                                {[5, 10, 20, 50].map((n) => (
-                                    <button
-                                        key={n}
-                                        type="button"
-                                        onClick={() => setMaxResults(n)}
-                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${maxResults === n
-                                            ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
-                                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-500 hover:border-slate-400 dark:hover:border-slate-600'
-                                            }`}
-                                    >
-                                        {n}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                                <div className="relative my-2">
+                                    <div className="absolute inset-0 flex items-center">
+                                        <div className="w-full border-t border-slate-800" />
+                                    </div>
+                                    <div className="relative flex justify-center">
+                                        <span className="bg-[#0A0F14] px-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                                            O RGB
+                                        </span>
+                                    </div>
+                                </div>
 
-                        <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.97 }}
-                            onClick={handleManualSearch}
-                            disabled={(!patronL && !patronA && !patronB && !formulaNameSearch.trim()) || loading}
-                            className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${(patronL || patronA || patronB || formulaNameSearch.trim()) && !loading
-                                ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
-                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                                }`}
-                        >
-                            {loading && manualSearchParams ? (
-                                <>
-                                    <div className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                                    Buscando coincidencias...
-                                </>
-                            ) : (
-                                <>
-                                    <Search className="h-4 w-4" />
-                                    Buscar Fórmulas Cercanas
-                                </>
-                            )}
-                        </motion.button>
+                                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                                    {[
+                                        { label: 'R', value: patronRed, max: 255, step: '1' },
+                                        { label: 'G', value: patronGreen, max: 255, step: '1' },
+                                        { label: 'B', value: patronBlue, max: 255, step: '1' },
+                                    ].map((field) => (
+                                        <div key={field.label} className="flex flex-col gap-1">
+                                            <label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-slate-400">
+                                                {field.label}
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                max={field.max}
+                                                step={field.step}
+                                                value={field.value}
+                                                onChange={(e) => handleRgbChange(field.label, e.target.value)}
+                                                onFocus={(e) => e.target.select()}
+                                                placeholder="0"
+                                                className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-center text-sm font-mono text-slate-900 outline-none transition-all focus:border-[#CC5200]/50"
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Results count selector */}
+                                <div className="flex items-center gap-3 pt-1">
+                                    <div className="flex items-center gap-2 flex-1">
+                                        <Sliders className="h-3.5 w-3.5 text-[#a38105]" />
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resultados:</span>
+                                    </div>
+                                    <div className="flex gap-1.5">
+                                        {[5, 10, 20, 50].map((n) => (
+                                            <button
+                                                key={n}
+                                                type="button"
+                                                onClick={() => setMaxResults(n)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${maxResults === n
+                                                    ? 'bg-[#CC5200]/20 border-[#CC5200]/50 text-[#CC5200]'
+                                                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-500 hover:border-slate-400 dark:hover:border-slate-600'
+                                                    }`}
+                                            >
+                                                {n}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <motion.button
+                                    type="button"
+                                    whileTap={{ scale: 0.97 }}
+                                    onClick={handleManualSearch}
+                                    disabled={loading}
+                                    className={`w-full flex items-center justify-center gap-3 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-xl mt-2 ${!loading
+                                        ? 'bg-[#CC5200] text-white shadow-[#CC5200]/30 hover:bg-[#CC5200]/80 active:shadow-none'
+                                        : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                        }`}
+                                >
+                                    {loading && manualSearchParams ? (
+                                        <>
+                                            <div className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                                            Buscando coincidencias...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Search className="h-4 w-4" />
+                                            Buscar Fórmulas Cercanas
+                                        </>
+                                    )}
+                                </motion.button>
                             </div>
                         </motion.div>
                     )}
@@ -582,9 +692,9 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                         className="w-10 h-10 rounded-lg border border-slate-700 shrink-0"
                                         style={{ backgroundColor: labToHex(deviceLab.l, deviceLab.a, deviceLab.b) }}
                                     />
-                                    <div className="text-xs text-slate-300 truncate">
-                                        <span className="font-bold text-white block">Lectura del dispositivo</span>
-                                        <span className="text-[11px] text-slate-400">
+                                    <div className="flex flex-col justify-center text-xs text-slate-300 truncate">
+                                        <span className="font-bold text-black block">Lectura del dispositivo</span>
+                                        <span className="text-[14px] font-bold leading-tight text-black">
                                             L: {deviceLab.l.toFixed(2)} · a: {deviceLab.a.toFixed(2)} · b: {deviceLab.b.toFixed(2)}
                                         </span>
                                     </div>
@@ -731,41 +841,46 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                                 <div className="flex-grow p-4">
                                     <div className="flex items-start justify-between gap-2 mb-1">
                                         <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{f.NOMBRE}</h3>
-                                        {f._deltaE !== undefined && (
-                                            <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#CC5200]/20 border border-[#CC5200]/40 text-[#CC5200] text-[10px] font-bold">
-                                                ΔE {f._deltaE.toFixed(2)}
-                                            </span>
-                                        )}
+                                        <button
+                                            onClick={(e) => handleQualityControl(e, f)}
+                                            className="formula-card__qc-btn shrink-0"
+                                        >
+                                            <ClipboardCheck className="h-3.5 w-3.5" />
+                                            <span>QC</span>
+                                        </button>
                                     </div>
                                     <div className="flex flex-wrap gap-2 mb-3">
                                         {f.marca && <span className="formula-card__base-badge">{f.marca.NOMBRE}</span>}
                                         {f.producto && <span className="formula-card__code text-[8px]">{f.producto.PRODUCTO}</span>}
                                     </div>
-                                    {(f.L !== undefined && f.L !== null || f.l !== undefined) && (
-                                        <div className="formula-card__lab-row mb-3">
-                                            <div className="formula-card__lab-item">
-                                                <span className="formula-card__lab-label">L</span>
-                                                <span className="formula-card__lab-value">{parseFloat(String(f.L ?? f.l)).toFixed(1)}</span>
+                                    <div className="flex items-center gap-2 mt-3">
+                                        {(f.L !== undefined && f.L !== null || f.l !== undefined) && (
+                                            <div className="formula-card__lab-row flex-1 min-w-0" style={{ flex: 1 }}>
+                                                <div className="formula-card__lab-item">
+                                                    <span className="formula-card__lab-label">L</span>
+                                                    <span className="formula-card__lab-value font-mono">{parseFloat(String(f.L ?? f.l)).toFixed(2)}</span>
+                                                </div>
+                                                <div className="formula-card__lab-divider" />
+                                                <div className="formula-card__lab-item">
+                                                    <span className="formula-card__lab-label">a</span>
+                                                    <span className="formula-card__lab-value font-mono">{parseFloat(String(f.A ?? f.a ?? 0)).toFixed(2)}</span>
+                                                </div>
+                                                <div className="formula-card__lab-divider" />
+                                                <div className="formula-card__lab-item">
+                                                    <span className="formula-card__lab-label">b</span>
+                                                    <span className="formula-card__lab-value font-mono">{parseFloat(String(f.B ?? f.b ?? 0)).toFixed(2)}</span>
+                                                </div>
                                             </div>
-                                            <div className="formula-card__lab-divider" />
-                                            <div className="formula-card__lab-item">
-                                                <span className="formula-card__lab-label">a</span>
-                                                <span className="formula-card__lab-value">{parseFloat(String(f.A ?? f.a ?? 0)).toFixed(1)}</span>
+                                        )}
+                                        {f._deltaE !== undefined && (
+                                            <div className="formula-card__lab-row shrink-0 px-3" style={{ flex: '0 0 auto' }}>
+                                                <div className="formula-card__lab-item">
+                                                    <span className="formula-card__lab-label">ΔE</span>
+                                                    <span className="formula-card__lab-value font-mono text-[#CC5200]">{f._deltaE.toFixed(2)}</span>
+                                                </div>
                                             </div>
-                                            <div className="formula-card__lab-divider" />
-                                            <div className="formula-card__lab-item">
-                                                <span className="formula-card__lab-label">b</span>
-                                                <span className="formula-card__lab-value">{parseFloat(String(f.B ?? f.b ?? 0)).toFixed(1)}</span>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <button
-                                        onClick={(e) => handleQualityControl(e, f)}
-                                        className="formula-card__qc-btn w-full"
-                                    >
-                                        <ClipboardCheck className="h-3 w-3" />
-                                        Control de Calidad
-                                    </button>
+                                        )}
+                                    </div>
                                 </div>
                             </motion.div>
                         ))}
@@ -802,6 +917,10 @@ export default function StandardFormulas({ onLogout }: { onLogout: () => void })
                 formula={selectedFormula}
                 isOpen={showDetail}
                 onClose={() => setShowDetail(false)}
+                initialTab={detailInitialTab}
+                deviceLab={inputMode === 'device' ? deviceLab : null}
+                returnTo="/libraries"
+                sourceFrom="standard-formulas"
             />
 
             {/* EscaneoQC Modal */}
