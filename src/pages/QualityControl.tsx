@@ -55,6 +55,12 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
   const [userChartMax, setUserChartMax] = useState<number | null>(null);
   const [deltaRangos, setDeltaRangos] = useState<DeltaRangoRow[]>([]);
 
+  const DEFAULT_RANGOS: DeltaRangoRow[] = [
+    { id: -1, VALOR: 1.0, NOMBRE: 'APROBADO', COLOR: 0x22c55e, COLORTEXTO: 0xffffff },
+    { id: -2, VALOR: 2.0, NOMBRE: 'TOLERABLE', COLOR: 0x3b82f6, COLORTEXTO: 0xffffff },
+    { id: -3, VALOR: 999, NOMBRE: 'FUERA DE RANGO', COLOR: 0xef4444, COLORTEXTO: 0xffffff },
+  ];
+
   useEffect(() => {
     const fetchRangos = async () => {
       try {
@@ -64,9 +70,17 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
         const res = await fetch(`${API_BASE_URL}/api/deltarango`, { headers });
         if (res.ok) {
           const data: DeltaRangoRow[] = await res.json();
-          setDeltaRangos(Array.isArray(data) ? [...data].sort((a, b) => a.VALOR - b.VALOR) : []);
+          const sorted = Array.isArray(data) ? [...data].sort((a, b) => Number(a.VALOR) - Number(b.VALOR)) : [];
+          console.log('[QC ColorDeltaChart] /api/deltarango:', { status: res.status, count: sorted.length, rangos: sorted });
+          setDeltaRangos(sorted.length > 0 ? sorted : DEFAULT_RANGOS);
+        } else {
+          console.warn('[QC ColorDeltaChart] /api/deltarango error status:', res.status);
+          setDeltaRangos(DEFAULT_RANGOS);
         }
-      } catch { }
+      } catch (err) {
+        console.error('[QC ColorDeltaChart] Error fetching /api/deltarango:', err);
+        setDeltaRangos(DEFAULT_RANGOS);
+      }
     };
     fetchRangos();
   }, []);
@@ -85,7 +99,7 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
   if (hasData && dA === "8.87" && dB === "4.94" && dL === "-3.11") de = "4.72"; // Mocked DeltaE(CIE2000) de la imagen
 
   const deNum = hasData ? parseFloat(de) : -1;
-  const matchedRange = deltaRangos.find(r => deNum < r.VALOR);
+  const matchedRange = deltaRangos.find(r => deNum < Number(r.VALOR)) ?? (deltaRangos.length > 0 ? deltaRangos[deltaRangos.length - 1] : undefined);
   const statusText = !hasData
     ? 'ESPERANDO DATOS'
     : matchedRange
@@ -94,6 +108,20 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
   const statusColors = !hasData
     ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
     : '';
+
+  console.log('[QC ColorDeltaChart] Cálculo ΔE y Rango:', {
+    hasData,
+    standard: { l: std.l, a: std.a, b: std.b },
+    sample: { l: smp.l, a: smp.a, b: smp.b },
+    dL,
+    dA,
+    dB,
+    deltaE2000: de,
+    deNum,
+    matchedRange,
+    statusText,
+    totalRangos: deltaRangos.length,
+  });
 
   // Lógica del mapa CIELAB con escala dinámica
   const dA_val = parseFloat(dA);
@@ -756,6 +784,7 @@ export default function QualityControl() {
   };
 
   const handleEscaneoConfirm = (result: { l: number; a: number; b: number; hex: string; name: string }) => {
+    console.log('[QC EscaneoConfirm] Lectura confirmada:', { escaneoMode, result });
     if (escaneoMode === 'standard') {
       setStandard(result);
       setShowEscaneoQC(false);

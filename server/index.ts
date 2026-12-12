@@ -1923,6 +1923,7 @@ app.post('/api/qualitycontrol', async (req: Request, res: Response) => {
 app.get('/api/deltarango', authenticateToken, async (req: Request, res: Response): Promise<any> => {
     try {
         const rows = await prisma.deltaRango.findMany({ orderBy: { VALOR: 'asc' } });
+        console.log(`[BACKEND] GET /api/deltarango -> ${rows.length} registros`, rows);
         res.json(rows);
     } catch (error: any) {
         console.error('[ERROR] GET /api/deltarango:', error.message);
