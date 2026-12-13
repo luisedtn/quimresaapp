@@ -143,7 +143,7 @@ export default function GuardarQCModal({
   useEffect(() => {
     if (isOpen) {
       setSessionName(initialName);
-      setNotes(initialDesc);
+      setNotes('');
       setErrorMessage('');
       setView('main');
       setNewItemName('');

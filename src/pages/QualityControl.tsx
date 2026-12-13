@@ -449,7 +449,14 @@ export default function QualityControl() {
     overrideIdFormula?: string | null,
     overrideLote?: string | null
   ) => {
-    const finalIdFormula = overrideIdFormula !== undefined ? overrideIdFormula : (qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null);
+    const isFromFormula =
+      sourceFrom === 'formulas' ||
+      sourceFrom === 'standard-formulas' ||
+      returnPath === '/formulas' ||
+      returnPath === '/standard-formulas';
+    const finalIdFormula = isFromFormula
+      ? (overrideIdFormula !== undefined ? overrideIdFormula : (qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null))
+      : null;
     const finalLote = overrideLote !== undefined ? overrideLote : (qcLote || qcLoteRef.current || qcContextData?.lote || null);
 
     console.log('[QC -> SERVER] Ejecutando saveQCRecordToServer con datos de fórmula:', {
@@ -666,6 +673,7 @@ export default function QualityControl() {
 
       if (state.returnTo && state.returnTo !== '/quality-control') {
         setReturnPath(state.returnTo);
+        sessionStorage.setItem('qc_return_path', state.returnTo);
       }
       if (state.returnToDetail) {
         setReturnState({
@@ -743,6 +751,7 @@ export default function QualityControl() {
         setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
         setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
         setQcSessionName('');
+        setQcSessionDesc('');
         setIsSessionActive(true);
         setEscaneoMode('standard');
         setTimeout(() => setShowEscaneoQC(true), 300);
@@ -752,6 +761,7 @@ export default function QualityControl() {
       setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
       setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
       setQcSessionName('');
+      setQcSessionDesc('');
       setIsSessionActive(true);
       setEscaneoMode('standard');
       setTimeout(() => setShowEscaneoQC(true), 300);
@@ -814,12 +824,12 @@ export default function QualityControl() {
   };
 
   const handleExitQC = () => {
-    if (
-      returnPath &&
-      returnPath !== '/quality-control' &&
-      !returnPath.toLowerCase().includes('colorimetr')
-    ) {
-      navigate(returnPath, returnState ? { state: returnState } : undefined);
+    const targetReturnPath =
+      (returnPath && returnPath !== '/quality-control' ? returnPath : null) ||
+      sessionStorage.getItem('qc_return_path');
+    sessionStorage.removeItem('qc_return_path');
+    if (targetReturnPath && targetReturnPath !== '/quality-control') {
+      navigate(targetReturnPath, returnState ? { state: returnState } : undefined);
     } else {
       navigate('/');
     }
@@ -856,7 +866,7 @@ export default function QualityControl() {
                 setShowPDF(false);
                 return;
               }
-              if (standard && sample) {
+              if (standard && sample && !isSaved) {
                 // Only prompt if the user actually changed values after the initial load
                 const currentSnap = JSON.stringify({
                   l: standard.l, a: standard.a, b: standard.b,
@@ -1558,8 +1568,16 @@ export default function QualityControl() {
       <HistorialQC
         isOpen={showHistorialModal}
         onClose={() => setShowHistorialModal(false)}
-        idFormula={qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null}
-        lote={qcLote || qcLoteRef.current || qcContextData?.lote || null}
+        idFormula={
+          (sourceFrom === 'formulas' || sourceFrom === 'standard-formulas' || returnPath === '/formulas' || returnPath === '/standard-formulas')
+            ? (qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null)
+            : null
+        }
+        lote={
+          (sourceFrom === 'formulas' || sourceFrom === 'standard-formulas' || returnPath === '/formulas' || returnPath === '/standard-formulas')
+            ? (qcLote || qcLoteRef.current || qcContextData?.lote || null)
+            : null
+        }
         formulaName={qcContextData?.formulaName || qcSessionName || undefined}
         onSelectRecord={(rec: QCRecord) => {
           if (rec.patron_l != null && rec.patron_a != null && rec.patron_b != null) {
