@@ -1551,11 +1551,16 @@ app.post('/api/qualitycontrol', authenticateToken, async (req: Request, res: Res
             densidad,
             pdf_url,
             fecha_registro,
+            id_libreria,
+            id_coleccion,
             IDFORMULA,
             idformula,
             LOTE,
             lote
         } = req.body;
+
+        const parsedIdLibreria = id_libreria !== undefined && id_libreria !== null && id_libreria !== '' ? parseInt(String(id_libreria), 10) : null;
+        const parsedIdColeccion = id_coleccion !== undefined && id_coleccion !== null && id_coleccion !== '' ? parseInt(String(id_coleccion), 10) : null;
 
         const resolvedIdFormula = IDFORMULA !== undefined ? String(IDFORMULA) : (idformula !== undefined ? String(idformula) : undefined);
         const resolvedLote = LOTE !== undefined ? String(LOTE) : (lote !== undefined ? String(lote) : undefined);
@@ -1606,6 +1611,8 @@ app.post('/api/qualitycontrol', authenticateToken, async (req: Request, res: Res
                     densidad: densidad !== undefined ? densidad : existing.densidad,
                     pdf_url: pdf_url !== undefined ? pdf_url : existing.pdf_url,
                     creado_en: creadoEn,
+                    id_libreria: id_libreria !== undefined ? (Number.isNaN(parsedIdLibreria) ? null : parsedIdLibreria) : (existing as any).id_libreria,
+                    id_coleccion: id_coleccion !== undefined ? (Number.isNaN(parsedIdColeccion) ? null : parsedIdColeccion) : (existing as any).id_coleccion,
                     IDFORMULA: resolvedIdFormula !== undefined ? resolvedIdFormula : (existing as any).IDFORMULA,
                     LOTE: resolvedLote !== undefined ? resolvedLote : (existing as any).LOTE
                 } as any
@@ -1636,6 +1643,8 @@ app.post('/api/qualitycontrol', authenticateToken, async (req: Request, res: Res
                     densidad,
                     pdf_url,
                     creado_en: creadoEn,
+                    id_libreria: parsedIdLibreria !== null && !Number.isNaN(parsedIdLibreria) ? parsedIdLibreria : null,
+                    id_coleccion: parsedIdColeccion !== null && !Number.isNaN(parsedIdColeccion) ? parsedIdColeccion : null,
                     IDFORMULA: resolvedIdFormula || null,
                     LOTE: resolvedLote || null
                 } as any

@@ -69,6 +69,8 @@ export default function Colorimetria({ userData, onBack, onOpenLocalizacion }: C
                 if (onOpenLocalizacion) {
                   onOpenLocalizacion();
                 }
+              } else if (item.path === '/quality-control') {
+                navigate(item.path, { state: { returnTo: '/', returnState: { activeView: 'colorimetria' } } });
               } else if (item.path) {
                 navigate(item.path);
               }

@@ -98,14 +98,19 @@ const ColorDeltaChart = ({ standard, sample }: { standard: any, sample: any }) =
   let de = hasData ? deltaE2000(std.l, std.a, std.b, smp.l, smp.a, smp.b).toFixed(2) : "0.00";
   if (hasData && dA === "8.87" && dB === "4.94" && dL === "-3.11") de = "4.72"; // Mocked DeltaE(CIE2000) de la imagen
 
+  const allZero = hasData && std.l === 0 && std.a === 0 && std.b === 0 && smp.l === 0 && smp.a === 0 && smp.b === 0;
   const deNum = hasData ? parseFloat(de) : -1;
-  const matchedRange = deltaRangos.find(r => deNum < Number(r.VALOR)) ?? (deltaRangos.length > 0 ? deltaRangos[deltaRangos.length - 1] : undefined);
+  const matchedRange = allZero
+    ? undefined
+    : (deltaRangos.find(r => deNum < Number(r.VALOR)) ?? (deltaRangos.length > 0 ? deltaRangos[deltaRangos.length - 1] : undefined));
   const statusText = !hasData
     ? 'ESPERANDO DATOS'
-    : matchedRange
-      ? matchedRange.NOMBRE
-      : 'SIN RANGO';
-  const statusColors = !hasData
+    : allZero
+      ? 'SIN RANGO'
+      : matchedRange
+        ? matchedRange.NOMBRE
+        : 'SIN RANGO';
+  const statusColors = !hasData || allZero
     ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
     : '';
 
@@ -371,6 +376,7 @@ export default function QualityControl() {
   const pdfRef = useRef<GenerarPDFHandle>(null);
   const [showNewQCModal, setShowNewQCModal] = useState(false);
   const [isGuardarModalOpen, setIsGuardarModalOpen] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
   const [showHistorialModal, setShowHistorialModal] = useState(false);
   const [qcSessionName, setQcSessionName] = useState('');
   const [qcSessionDesc, setQcSessionDesc] = useState('');
@@ -379,7 +385,8 @@ export default function QualityControl() {
   const [escaneoMode, setEscaneoMode] = useState<'standard' | 'sample'>('standard');
   const { isConnected } = useNixDevice();
   const initialStandardSet = useRef(false);
-  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; onYes: () => void; onNo: () => void } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; onYes: () => void; onNo: () => void; onCancel?: () => void } | null>(null);
+  const pendingResetAfterSaveRef = useRef(false);
   const [showOptionsDialog, setShowOptionsDialog] = useState(false);
   const [showManualInput, setShowManualInput] = useState(false);
   const [manualL, setManualL] = useState('');
@@ -406,10 +413,10 @@ export default function QualityControl() {
   const [returnState, setReturnState] = useState<any>(
     navStateInitial?.returnToDetail
       ? {
-          openDetail: true,
-          formula: navStateInitial.formulaData,
-          initialTab: navStateInitial.initialTab || 'lab'
-        }
+        openDetail: true,
+        formula: navStateInitial.formulaData,
+        initialTab: navStateInitial.initialTab || 'lab'
+      }
       : null
   );
   const [sourceFrom, setSourceFrom] = useState<string | null>(navStateInitial?.sourceFrom || null);
@@ -518,7 +525,7 @@ export default function QualityControl() {
       if (!response.ok) {
         const errBody = await response.text();
         console.error('❌ [QC -> SERVER] ERROR respuesta no OK:', response.status, errBody);
-        throw new Error('Error al guardar control de calidad en el servidor');
+        throw new Error('Error al guardar control de calidad en la nube');
       }
 
       const resData = await response.json();
@@ -529,6 +536,7 @@ export default function QualityControl() {
         LOTE: resData.record?.LOTE,
         accion: resData.message
       });
+      setIsSaved(true);
       return resData.record;
     } catch (err) {
       console.error('Error al guardar control de calidad:', err);
@@ -639,6 +647,7 @@ export default function QualityControl() {
       returnToDetail?: boolean;
       formulaData?: any;
       initialTab?: string;
+      returnState?: any;
     } | null;
 
     if (state && !initialStandardSet.current) {
@@ -664,6 +673,8 @@ export default function QualityControl() {
           formula: state.formulaData,
           initialTab: state.initialTab || 'lab'
         });
+      } else if (state.returnState) {
+        setReturnState(state.returnState);
       }
       if (state.sourceFrom) {
         setSourceFrom(state.sourceFrom);
@@ -803,10 +814,35 @@ export default function QualityControl() {
   };
 
   const handleExitQC = () => {
-    if (returnPath && returnPath !== '/quality-control') {
+    if (
+      returnPath &&
+      returnPath !== '/quality-control' &&
+      !returnPath.toLowerCase().includes('colorimetr')
+    ) {
       navigate(returnPath, returnState ? { state: returnState } : undefined);
     } else {
-      navigate(-1);
+      navigate('/');
+    }
+  };
+
+  const resetQC = () => {
+    setConfirmDialog(null);
+    setQcSessionName('');
+    setQcSessionDesc('');
+    setIsSaved(false);
+    initialStandardSet.current = false;
+    localStorage.removeItem('qc_context');
+    setQcContextData(null);
+    if (!sourceFrom) {
+      setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
+      setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
+      setIsSessionActive(true);
+      setEscaneoMode('standard');
+      setTimeout(() => setShowEscaneoQC(true), 200);
+    } else {
+      setStandard(null);
+      setSample(null);
+      setIsSessionActive(false);
     }
   };
 
@@ -816,6 +852,10 @@ export default function QualityControl() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
+              if (showPDF) {
+                setShowPDF(false);
+                return;
+              }
               if (standard && sample) {
                 // Only prompt if the user actually changed values after the initial load
                 const currentSnap = JSON.stringify({
@@ -910,7 +950,10 @@ export default function QualityControl() {
                   qcIdFormula ||
                   qcLote
                 );
-                if (!isFromFormulaOrMatch) return null;
+                const allZero =
+                  (!standard || (standard.l === 0 && standard.a === 0 && standard.b === 0)) &&
+                  (!sample || (sample.l === 0 && sample.a === 0 && sample.b === 0));
+                if (!isFromFormulaOrMatch && !allZero) return null;
 
                 return (
                   <button
@@ -923,8 +966,8 @@ export default function QualityControl() {
                 );
               })()}
 
-              {/* Botón Crear PDF — solo visible cuando hay datos de patrón y muestra calculados */}
-              {standard && sample ? (
+              {/* Botón Crear PDF — solo visible cuando se tienen los dos promedios (patrón y muestra) */}
+              {standard && sample && !(standard.l === 0 && standard.a === 0 && standard.b === 0) && !(sample.l === 0 && sample.a === 0 && sample.b === 0) ? (
                 <button
                   onClick={() => setShowPDF(true)}
                   className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-black/15 hover:bg-black/25 active:scale-95 transition-all duration-150 group"
@@ -983,10 +1026,14 @@ export default function QualityControl() {
                   returnPath === '/standard-formulas'
                 );
 
+                const hasStandardAvg = !!(standard && !(standard.l === 0 && standard.a === 0 && standard.b === 0));
+                const hasSampleAvg = !!(sample && !(sample.l === 0 && sample.a === 0 && sample.b === 0));
+                const hasBothAverages = hasStandardAvg && hasSampleAvg;
+
                 let showSaveButton = false;
                 if (isFromExternal) {
-                  // Debe haber patrón y muestra
-                  if (standard && sample) {
+                  // Debe haber patrón y muestra con promedios válidos
+                  if (hasBothAverages) {
                     const currentSnap = JSON.stringify({
                       l: standard.l, a: standard.a, b: standard.b,
                       sl: sample.l, sa: sample.a, sb: sample.b,
@@ -1000,7 +1047,7 @@ export default function QualityControl() {
                     showSaveButton = hasDataChanged && sampleTaken;
                   }
                 } else {
-                  showSaveButton = !!((qcSessionName || qcSessionDesc) && standard && sample);
+                  showSaveButton = hasBothAverages;
                 }
 
                 if (showSaveButton) {
@@ -1015,64 +1062,14 @@ export default function QualityControl() {
                   );
                 }
 
-                // Si viene de búsqueda de color o fórmulas, no mostrar el botón "+" si no hay guardar
-                if (isFromExternal) return null;
-
-                return (
-                  <button
-                    onClick={() => {
-                      if (standard && sample) {
-                        setConfirmDialog({
-                          title: "¿Guardar control actual?",
-                          message: "¿Deseas guardar los datos del control de calidad actual antes de iniciar uno nuevo?",
-                          onYes: async () => {
-                            const name = qcSessionName || prompt("Introduce el Nombre/Lote para guardar:") || "Sesión Sin Nombre";
-                            const currentIdFormula = qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null;
-                            const currentLote = qcLote || qcLoteRef.current || qcContextData?.lote || null;
-                            await saveQCRecordToServer(name, qcSessionDesc, standard, sample, undefined, undefined, undefined, currentIdFormula, currentLote);
-                            setConfirmDialog(null);
-                            setQcSessionName('');
-                            setQcSessionDesc('');
-                            setStandard(null);
-                            setSample(null);
-                            setIsSessionActive(false);
-                            initialStandardSet.current = false;
-                            localStorage.removeItem('qc_context');
-                            setQcContextData(null);
-                            setShowNewQCModal(true);
-                          },
-                          onNo: () => {
-                            setConfirmDialog(null);
-                            setQcSessionName('');
-                            setQcSessionDesc('');
-                            setStandard(null);
-                            setSample(null);
-                            setIsSessionActive(false);
-                            initialStandardSet.current = false;
-                            localStorage.removeItem('qc_context');
-                            setQcContextData(null);
-                            setShowNewQCModal(true);
-                          }
-                        });
-                      } else {
-                        setQcSessionName('');
-                        setQcSessionDesc('');
-                        setShowNewQCModal(true);
-                      }
-                    }}
-                    className="p-2 text-black hover:text-white transition-colors bg-black/10 hover:bg-black/20 rounded-lg shadow-sm"
-                    title="Nueva sesión (+)"
-                  >
-                    <Plus className="h-5 w-5" />
-                  </button>
-                );
+                return null;
               })()}
             </>
           )}
 
 
-          {/* Botón Limpiar/Reset: Limpia patrón, muestra, nombre, descripción y reinicia todo. Solo visible si hay datos de patrón o muestra y NO proviene de Búsqueda de Color, Fórmulas personales o Fórmulas Standard */}
-          {(standard || sample) && !(
+          {/* Botón Limpiar/Reset: solo visible cuando NO se está viendo el PDF, se tienen los dos promedios (patrón y muestra) y NO proviene de Búsqueda de Color, Fórmulas personales o Fórmulas Standard */}
+          {!showPDF && standard && sample && !(standard.l === 0 && standard.a === 0 && standard.b === 0) && !(sample.l === 0 && sample.a === 0 && sample.b === 0) && !(
             sourceFrom === 'color-match' ||
             sourceFrom === 'formulas' ||
             sourceFrom === 'standard-formulas' ||
@@ -1080,53 +1077,35 @@ export default function QualityControl() {
             returnPath === '/formulas' ||
             returnPath === '/standard-formulas'
           ) && (
-            <button
-              onClick={() => {
-                setConfirmDialog({
-                  title: "¿Guardar control actual?",
-                  message: "¿Deseas guardar los datos del control de calidad actual antes de limpiar?",
-                  onYes: async () => {
-                    const name = qcSessionName || prompt("Introduce el Nombre/Lote para guardar:") || "Sesión Sin Nombre";
-                    const currentIdFormula = qcIdFormula || qcIdFormulaRef.current || qcContextData?.idFormula || null;
-                    const currentLote = qcLote || qcLoteRef.current || qcContextData?.lote || null;
-                    await saveQCRecordToServer(name, qcSessionDesc, standard, sample, undefined, undefined, undefined, currentIdFormula, currentLote);
-                    setConfirmDialog(null);
-                    setStandard(null);
-                    setSample(null);
-                    setQcSessionName('');
-                    setQcSessionDesc('');
-                    setIsSessionActive(false);
-                    initialStandardSet.current = false;
-                    localStorage.removeItem('qc_context');
-                    setQcContextData(null);
-                  },
-                  onNo: () => {
-                    setConfirmDialog(null);
-                    setQcSessionName('');
-                    setQcSessionDesc('');
-                    initialStandardSet.current = false;
-                    localStorage.removeItem('qc_context');
-                    setQcContextData(null);
-                    if (!sourceFrom) {
-                      setStandard({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Patrón' });
-                      setSample({ l: 0, a: 0, b: 0, hex: labToHex(0, 0, 0), name: 'Muestra' });
-                      setIsSessionActive(true);
-                      setEscaneoMode('standard');
-                      setTimeout(() => setShowEscaneoQC(true), 200);
-                    } else {
-                      setStandard(null);
-                      setSample(null);
-                      setIsSessionActive(false);
-                    }
+              <button
+                onClick={() => {
+                  if (isSaved) {
+                    resetQC();
+                    return;
                   }
-                });
-              }}
-              className="p-2 text-black hover:text-white transition-colors bg-black/10 hover:bg-black/20 rounded-lg shadow-sm"
-              title="Limpiar y reiniciar control de calidad"
-            >
-              <RotateCcw className="h-5 w-5" />
-            </button>
-          )}
+
+                  setConfirmDialog({
+                    title: "¿Guardar control actual?",
+                    message: "¿Deseas guardar los datos del control de calidad actual antes de limpiar?",
+                    onYes: () => {
+                      setConfirmDialog(null);
+                      pendingResetAfterSaveRef.current = true;
+                      setIsGuardarModalOpen(true);
+                    },
+                    onNo: () => {
+                      resetQC();
+                    },
+                    onCancel: () => {
+                      setConfirmDialog(null);
+                    }
+                  });
+                }}
+                className="p-2 text-black hover:text-white transition-colors bg-black/10 hover:bg-black/20 rounded-lg shadow-sm"
+                title="Limpiar y reiniciar control de calidad"
+              >
+                <RotateCcw className="h-5 w-5" />
+              </button>
+            )}
 
 
 
@@ -1134,7 +1113,7 @@ export default function QualityControl() {
         </div>
       </header>
 
-      <main className="flex flex-col gap-4 pt-24 pb-8 px-4 max-w-lg mx-auto w-full flex-grow">
+      <main className="flex flex-col gap-4 pt-[72px] pb-8 px-4 max-w-lg mx-auto w-full flex-grow">
         {/* Chart Component is always visible */}
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -1338,16 +1317,22 @@ export default function QualityControl() {
               <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
                 {confirmDialog.message}
               </p>
-              <div className="flex gap-3">
+              <div className="flex gap-2">
+                <button
+                  onClick={confirmDialog.onCancel ?? (() => setConfirmDialog(null))}
+                  className="flex-1 px-3 py-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold uppercase tracking-widest transition-all"
+                >
+                  Cancelar
+                </button>
                 <button
                   onClick={confirmDialog.onNo}
-                  className="flex-1 px-4 py-3 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold uppercase tracking-widest transition-all"
+                  className="flex-1 px-3 py-3 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold uppercase tracking-widest transition-all"
                 >
                   No
                 </button>
                 <button
                   onClick={confirmDialog.onYes}
-                  className="flex-1 px-4 py-3 rounded-xl bg-[#CC5200] hover:bg-[#CC5200]/80 text-white text-xs font-bold uppercase tracking-widest transition-all"
+                  className="flex-1 px-3 py-3 rounded-xl bg-[#CC5200] hover:bg-[#CC5200]/80 text-white text-xs font-bold uppercase tracking-widest transition-all"
                 >
                   Sí, Guardar
                 </button>
@@ -1531,7 +1516,10 @@ export default function QualityControl() {
 
       <GuardarQCModal
         isOpen={isGuardarModalOpen}
-        onClose={() => setIsGuardarModalOpen(false)}
+        onClose={() => {
+          pendingResetAfterSaveRef.current = false;
+          setIsGuardarModalOpen(false);
+        }}
         initialName={qcSessionName}
         initialDesc={qcSessionDesc}
         onSaveSuccess={async (name, desc, libId, colId) => {
@@ -1555,9 +1543,14 @@ export default function QualityControl() {
           setIsSessionActive(true);
           setHasSampleChanged(false);
           if (record) {
-            showSnack('Control de calidad guardado con éxito en el servidor.');
+            showSnack('Control de calidad guardado con éxito en la nube.');
+            if (pendingResetAfterSaveRef.current) {
+              pendingResetAfterSaveRef.current = false;
+              resetQC();
+            }
           } else {
-            showSnack('Guardado localmente. Error al sincronizar con el servidor.', 'error');
+            pendingResetAfterSaveRef.current = false;
+            showSnack('Guardado localmente. Error al sincronizar con la nube.', 'error');
           }
         }}
       />

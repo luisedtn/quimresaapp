@@ -520,6 +520,8 @@ model QualityControl {
   pdf_url           String?
   creado_en         DateTime @default(now())
   id_cliente        Int?
+  id_libreria       Int?
+  id_coleccion      Int?
   IDFORMULA         String?
   LOTE              String?  @db.VarChar(100)
 

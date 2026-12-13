@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { User, Lock, LogIn, ChevronRight } from 'lucide-react';
+import { User, Lock, LogIn, ChevronRight, Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 
 
@@ -11,6 +11,7 @@ interface LoginProps {
 export default function Login({ onLogin }: LoginProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -123,6 +124,9 @@ export default function Login({ onLogin }: LoginProps) {
                 <input
                   type="text"
                   placeholder="Usuario"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className="w-full rounded-lg border bg-[var(--bg-card)] py-3 pr-4 pl-10 focus:border-[#a38105] focus:ring-2 focus:ring-[#a38105]/10 outline-none transition-all placeholder-slate-500 text-sm"
                   style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
                   value={username}
@@ -136,14 +140,25 @@ export default function Login({ onLogin }: LoginProps) {
               <div className="relative">
                 <Lock className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   placeholder="Contraseña"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className="w-full rounded-lg border bg-[var(--bg-card)] py-3 pr-10 pl-10 focus:border-[#a38105] focus:ring-2 focus:ring-[#a38105]/10 outline-none transition-all placeholder-slate-500 text-sm"
                   style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
               </div>
             </div>
 
